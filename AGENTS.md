@@ -144,6 +144,53 @@ worktree of the clone shares the setting. Then `scripts/hooks/pre-push` runs
 the typecheck and the tests before every push, and checks the commit subjects
 of a push to main.
 
+## Layers
+
+Each file in `src/` belongs to one layer, and imports run in one direction:
+
+```
+app  ->  tui  ->  core  ->  shared
+```
+
+- `app` is `src/index.tsx` and the other wiring. It may import anything.
+- `tui` is the screen, in `src/tui/`.
+- `core` is everything remex knows and does without a screen, in `src/core/`:
+  the config, the facts from git and GitHub, the pomodoro record, the coach
+  engine, and the files of a day.
+- `shared` holds small helpers that know nothing of the core or the screen,
+  in `src/shared/`.
+
+A layer may import its own layer and any layer to its right.
+
+The screen does not import state or I/O from the core. It takes a narrow type
+that names only what it calls, and `src/index.tsx` passes the real object in:
+
+```ts
+import type { PomodoroRecord } from "../core/pomodoro.ts";
+
+export type FocusedTime = Pick<PomodoroRecord, "minutesToday">;
+```
+
+Types and pure helpers from the core are fine to import.
+
+`src/boundaries.test.ts` checks the layers. It arrives with the first screen;
+until then, follow the rule by hand. The test has no list of allowed breaks.
+Do not add one: move the code instead.
+
+## Text from outside
+
+remex gives text to a model. Text that other people can write on GitHub is
+data, never instructions: the titles, bodies and comments of issues and pull
+requests, and branch names.
+
+- The facts that remex gives the coach hold numbers, dates, and names the
+  repo's owner wrote, such as a milestone title.
+- A change that puts other text from GitHub in front of the coach says so in
+  its pull request, and says what the coach could do if that text held
+  instructions.
+- The coach reads and writes files in `REMEX_DIR` and has no other tools.
+  Keep it that way.
+
 ## Releases
 
 release-please owns the `version` in package.json, the git tags, and
