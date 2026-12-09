@@ -1,0 +1,40 @@
+# Keeps one release PR open, "chore(main): release X.Y.Z", with the next version
+# and its CHANGELOG.md section, built from the commit messages (see AGENTS.md).
+# Merging that PR makes the tag and the GitHub release.
+#
+# The release PR is made with the default GITHUB_TOKEN, so its CI runs wait
+# for approval ("Approve workflows to run"). They are optional: the PR only
+# changes CHANGELOG.md and the version.
+#
+# To build and attach files to each release, add jobs after this one with
+# `needs: release-please` and
+# `if: needs.release-please.outputs.release_created == 'true'`.
+name: release-please
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# Two pushes close together must not both edit the release PR or both release.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Update the release PR, or release
+    # The template repo itself makes no releases.
+    if: ${{ !github.event.repository.is_template }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the release PR's branch; make the tag and the release
+      pull-requests: write # open and update the release PR
+      issues: write # label the release PR ("autorelease: pending")
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0

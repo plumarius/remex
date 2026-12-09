@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in __NAME__ does not work the way it should.
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For a security problem, do not use this form.
+        Report it privately instead, as [SECURITY.md](https://github.com/__OWNER__/__NAME__/blob/main/SECURITY.md) explains.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest list of steps that shows the bug. Include the commands you ran.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The version of __NAME__ you use.
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS and CPU
+      placeholder: macOS 15 on Apple Silicon, or Ubuntu 24.04 on x86_64
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, error messages, or anything else that helps.
+    validations:
+      required: false

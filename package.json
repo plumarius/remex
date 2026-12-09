@@ -1,0 +1,18 @@
+{
+  "name": "__NAME__",
+  "version": "0.0.0",
+  "description": "",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "typecheck": "bun check",
+    "test": "bun test",
+    "build": "bun build src/index.ts --compile --outfile dist/__NAME__"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "6.0.3"
+  }
+}
