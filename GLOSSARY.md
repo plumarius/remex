@@ -1,6 +1,6 @@
-# __NAME__
+# remex
 
-These are the words the code, issues, and docs of __NAME__ use. Each entry
+These are the words the code, issues, and docs of remex use. Each entry
 names one thing, says what it is, and lists the words to avoid for it.
 
 <!--

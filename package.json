@@ -1,5 +1,5 @@
 {
-  "name": "__NAME__",
+  "name": "remex",
   "version": "0.0.0",
   "description": "",
   "license": "MIT",
@@ -9,7 +9,7 @@
     "start": "bun run src/index.ts",
     "typecheck": "bun check",
     "test": "bun test",
-    "build": "bun build src/index.ts --compile --outfile dist/__NAME__"
+    "build": "bun build src/index.ts --compile --outfile dist/remex"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

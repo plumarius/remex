@@ -1,6 +1,6 @@
-# __NAME__
+# remex
 
-TODO: one sentence on what __NAME__ does, and a short example.
+TODO: one sentence on what remex does, and a short example.
 
 ## Develop
 

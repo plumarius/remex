@@ -3,7 +3,7 @@
   "packages": {
     ".": {
       "release-type": "node",
-      "package-name": "__NAME__",
+      "package-name": "remex",
       "include-component-in-tag": false,
       "bump-minor-pre-major": true
     }

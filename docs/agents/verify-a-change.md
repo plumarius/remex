@@ -21,7 +21,7 @@ the change adds or alters gets one live step, with a result you observed:
 output in the terminal, a response from the server, a line in a log. Add a
 step for each way the change meets another feature.
 
-TODO: write down how to run __NAME__ for a live check. For example: the
+TODO: write down how to run remex for a live check. For example: the
 command that starts it, the test data or fake server it needs, and how to keep
 it away from the user's real files (a scratch HOME or config folder).
 
@@ -36,7 +36,7 @@ reading a PNG again at the same path can show the old image.
 
 `gh` cannot upload images. Push the PNG to the orphan branch `pr-images`, in a
 folder named after the pull request or issue number, and link it as
-`https://github.com/__OWNER__/__NAME__/raw/pr-images/<number>/<file>.png`.
+`https://github.com/plumarius/remex/raw/pr-images/<number>/<file>.png`.
 
 ## Changed tests
 

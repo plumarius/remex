@@ -5,9 +5,9 @@
 Please do not open a public issue for a security problem.
 
 Report it privately instead: open the repository's
-[Security tab](https://github.com/__OWNER__/__NAME__/security) and click
+[Security tab](https://github.com/plumarius/remex/security) and click
 **Report a vulnerability**, or go straight to the
-[new advisory form](https://github.com/__OWNER__/__NAME__/security/advisories/new).
+[new advisory form](https://github.com/plumarius/remex/security/advisories/new).
 Only you and the maintainer can see the report.
 
 Please include the version you use and the steps to reproduce the problem.

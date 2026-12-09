@@ -1,6 +1,6 @@
 <!--
 The title becomes the commit subject on main and, for feat, fix and perf,
-one line in CHANGELOG.md. Write it for people who use __NAME__:
+one line in CHANGELOG.md. Write it for people who use remex:
   feat: export the report as CSV
   fix: an empty config file no longer crashes the start
 See AGENTS.md for the types and when a change is breaking (feat!: ...).

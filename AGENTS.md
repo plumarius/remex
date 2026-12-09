@@ -15,7 +15,7 @@
 Commits use [Conventional Commits](https://www.conventionalcommits.org). The
 release tooling reads them: the type decides the next version, and the subject
 of each `feat` and `fix` commit becomes one line in CHANGELOG.md. Write that
-subject for people who use __NAME__, in the imperative, lowercase after the colon.
+subject for people who use remex, in the imperative, lowercase after the colon.
 
 | Type | Use it for | Version bump |
 |---|---|---|
@@ -77,8 +77,8 @@ agent's half-done edits or stray files.
 
 ```
 git fetch origin
-git worktree add ../__NAME__-csv-export -b csv-export origin/main
-cd ../__NAME__-csv-export && bun install
+git worktree add ../remex-csv-export -b csv-export origin/main
+cd ../remex-csv-export && bun install
 ```
 
 Each change that gets a changelog line (`feat`, `fix`, `perf`) goes on its
@@ -87,7 +87,7 @@ turns the branch into one commit with the pull request's title, so commits on
 the branch can say anything, such as `wip`.
 
 ```
-# work and commit in ../__NAME__-csv-export
+# work and commit in ../remex-csv-export
 git push -u origin csv-export
 gh pr create --title "feat: export the report as CSV" --body-file pr.md
 ```
@@ -132,7 +132,7 @@ worktree and its branch. `-D` is needed because git does not see a squash
 merged branch as merged.
 
 ```
-git worktree remove ../__NAME__-csv-export
+git worktree remove ../remex-csv-export
 git branch -D csv-export
 ```
 
@@ -154,7 +154,7 @@ Changes go in commit messages, which release-please turns into the changelog.
 
 ### Issue tracker
 
-Issues live in GitHub Issues for __OWNER__/__NAME__, used through the `gh`
+Issues live in GitHub Issues for plumarius/remex, used through the `gh`
 CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels

@@ -1,4 +1,4 @@
-# Contributing to __NAME__
+# Contributing to remex
 
 Thanks for helping. This page explains how to report a problem, how to set up
 the code, and what a pull request needs before it can merge.
@@ -8,7 +8,7 @@ short: be excellent to each other.
 
 ## Report a bug or ask for a feature
 
-Open an issue on [GitHub Issues](https://github.com/__OWNER__/__NAME__/issues).
+Open an issue on [GitHub Issues](https://github.com/plumarius/remex/issues).
 For a security problem, do not open a public issue. Report it privately, as
 [SECURITY.md](SECURITY.md) explains.
 
@@ -17,11 +17,11 @@ design before you write the code.
 
 ## Set up
 
-__NAME__ runs on [Bun](https://bun.sh).
+remex runs on [Bun](https://bun.sh).
 
 ```sh
-git clone https://github.com/__OWNER__/__NAME__.git
-cd __NAME__
+git clone https://github.com/plumarius/remex.git
+cd remex
 bun install
 git config core.hooksPath scripts/hooks
 ```
@@ -49,7 +49,7 @@ on main, and its title becomes that commit's subject.
 
 The title follows [Conventional Commits](https://www.conventionalcommits.org).
 For `feat`, `fix` and `perf`, it also becomes one line in CHANGELOG.md, so write
-it for people who use __NAME__, in the imperative, lowercase after the colon:
+it for people who use remex, in the imperative, lowercase after the colon:
 
 ```
 feat: export the report as CSV
