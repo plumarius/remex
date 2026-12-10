@@ -11,7 +11,10 @@ export type Command =
   /** `project` is checked against the config later: the parser does not know it. */
   | { name: "project"; project: string }
   | { name: "stop" }
-  | { name: "close" };
+  | { name: "close" }
+  /** On the current project's proposal. */
+  | { name: "create" }
+  | { name: "drop" };
 
 /** What a typed line means. */
 export type Input =
@@ -55,6 +58,8 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   stop: { summary: "Stop the pomodoro or the break", args: [], parse: () => ({ name: "stop" }) },
   close: { summary: "Close the day with a summary", args: [], parse: () => ({ name: "close" }) },
+  create: { summary: "Create the proposal shown on GitHub", args: [], parse: () => ({ name: "create" }) },
+  drop: { summary: "Drop the proposal without creating it", args: [], parse: () => ({ name: "drop" }) },
 };
 
 /** Whether remex takes `line` as a command, and not as chat: "  /quit" is one. */

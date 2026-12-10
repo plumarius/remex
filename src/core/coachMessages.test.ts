@@ -262,7 +262,7 @@ test("no milestone, or a project not read, has no list; a milestone with no open
 });
 
 test("a typed line ends the prompt, after the facts", () => {
-  const prompt = promptFor({ kind: "you", text: "hi", at: AT, facts: "honk | no milestone", issues: null, newProject: null });
+  const prompt = promptFor({ kind: "you", text: "hi", at: AT, facts: "honk | no milestone", issues: null, newProject: null, news: [] });
   expect(prompt).toBe("Facts from remex:\nhonk | no milestone\n\n[10:40] hi");
   const withList = promptFor({
     kind: "you",
@@ -271,12 +271,27 @@ test("a typed line ends the prompt, after the facts", () => {
     facts: "honk | no milestone",
     issues: "honk, milestone \"X\": no open issues",
     newProject: null,
+    news: [],
   });
   expect(withList).toBe('Facts from remex:\nhonk | no milestone\n\nhonk, milestone "X": no open issues\n\n[10:40] hi');
 });
 
+test("news from remex goes right before the typed line, and in a close", () => {
+  const news = ["The proposal for honk has an error: item 1 has no title.", "The developer typed /drop: remex removed the proposal for honk, and created nothing."];
+  const prompt = promptFor({ kind: "you", text: "hi", at: AT, facts: "honk | no milestone", issues: null, newProject: null, news });
+  expect(prompt).toBe(
+    [
+      "Facts from remex:\nhonk | no milestone",
+      `News from remex:\n${news[0]}\n${news[1]}`,
+      "[10:40] hi",
+    ].join("\n\n"),
+  );
+  const close = promptFor({ kind: "close", at: AT, facts: "", day: TODAY, dayFacts: "", closed: false, news: [news[0]!] });
+  expect(close).toContain(`News from remex:\n${news[0]}`);
+});
+
 test("a typed line from a project new to the coach says what to do about its destination, before the line", () => {
-  const prompt = promptFor({ kind: "you", text: "hi", at: AT, facts: "fowl | no milestone", issues: null, newProject: "fowl" as ProjectName });
+  const prompt = promptFor({ kind: "you", text: "hi", at: AT, facts: "fowl | no milestone", issues: null, newProject: "fowl" as ProjectName, news: [] });
   expect(prompt).toBe(
     [
       "Facts from remex:\nfowl | no milestone",
@@ -334,7 +349,7 @@ test("with a destination file, the opening reads it and sets ideas against it", 
 });
 
 test("/close sends the facts of the day, and asks for the close, or to show a record already saved", () => {
-  const close = { kind: "close", at: new Date(2026, 11, 9, 18, 5), facts: "honk | no milestone", day: TODAY, dayFacts: "The day 2026-12-09, ..." } as const;
+  const close = { kind: "close", at: new Date(2026, 11, 9, 18, 5), facts: "honk | no milestone", day: TODAY, dayFacts: "The day 2026-12-09, ...", news: [] } as const;
   const first = promptFor({ ...close, closed: false });
   expect(first).toStartWith("[18:05] The developer typed /close: close the day 2026-12-09.");
   expect(first).toContain("The facts of the day 2026-12-09, from remex:\nThe day 2026-12-09, ...");

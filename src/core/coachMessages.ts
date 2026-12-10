@@ -19,9 +19,18 @@ export type Message =
    * issuesList when it differs from the list the coach got last, such as
    * after a switch to another project; otherwise null. `newProject` is the
    * current project when the coach has not heard about it yet today, such as
-   * after a switch; otherwise null.
+   * after a switch; otherwise null. `news` is what remex has to tell the
+   * coach since its last message, such as a /create (see newsPart).
    */
-  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null; newProject: ProjectName | null }
+  | {
+      kind: "you";
+      text: string;
+      at: Date;
+      facts: string;
+      issues: string | null;
+      newProject: ProjectName | null;
+      news: readonly string[];
+    }
   /**
    * The first start of remex on a day: the coach speaks first. `lastDay` is
    * the newest day file before it, such as "days/2026-12-08.md". `issues` is
@@ -40,9 +49,10 @@ export type Message =
   | { kind: "welcome back"; at: Date; facts: string }
   /**
    * /close: the facts of `day`, from closeFactsBlock. `closed` says that its
-   * day file already holds the record, from an earlier /close.
+   * day file already holds the record, from an earlier /close. `news` is as
+   * for "you".
    */
-  | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean };
+  | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean; news: readonly string[] };
 
 /** The most recent day remex was used on, when it was never closed: the opening offers to close it. */
 export interface LeftOpen {
@@ -246,6 +256,7 @@ export function promptFor(message: Message): string {
         facts,
         ...issuesPart(message.issues),
         ...newProjectPart(message.newProject),
+        ...newsPart(message.news),
         `${time} ${message.text}`,
       ].join("\n\n");
     case "opening": {
@@ -288,6 +299,7 @@ export function promptFor(message: Message): string {
         `${time} The developer typed /close: close the day ${message.day}.`,
         facts,
         `The facts of the day ${message.day}, from remex:\n${message.dayFacts}`,
+        ...newsPart(message.news),
         message.closed
           ? `${file} already holds the record of this day. Show the record as it is, and ask whether to redo it. Redo it only after a yes, as your rules describe.`
           : `Close the day as your rules describe. Start with the facts of the day next to the plan, then ask how the developer sees the day. The record goes in ${file}.`,
@@ -313,6 +325,16 @@ function newProjectPart(project: ProjectName | null): string[] {
   if (project === null) return [];
   const file = projectFile(project);
   return [`${project} is now the current project. Read ${file}, if it exists, and set new ideas against it. If it does not exist: ${destinationOffer(project)}`];
+}
+
+/**
+ * What remex has to tell the coach, as a part of a prompt: none when empty.
+ *
+ *   News from remex:
+ *   The proposal for honk has an error: item 1 has no title.
+ */
+function newsPart(news: readonly string[]): string[] {
+  return news.length === 0 ? [] : [["News from remex:", ...news].join("\n")];
 }
 
 /** The list of open issues as a part of a prompt, right after the facts: none when null. */

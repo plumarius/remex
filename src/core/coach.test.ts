@@ -30,7 +30,7 @@ const answer = (text: string) => (input: AttemptInput): Attempt => {
 };
 
 const NO_FILE: Destination = { project: "honk" as ProjectName, exists: false };
-const you = (text: string): Message => ({ kind: "you", text, at: AT, facts: "honk | no milestone", issues: null, newProject: null });
+const you = (text: string): Message => ({ kind: "you", text, at: AT, facts: "honk | no milestone", issues: null, newProject: null, news: [] });
 
 async function newCoach(claude: Claude) {
   const dir = await mkdtemp(join(tmpdir(), "remex-coach-"));

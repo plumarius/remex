@@ -33,6 +33,8 @@ test("/project takes one project name", () => {
 
 test("commands without arguments take none", () => {
   expect(parseInput("/stop")).toEqual({ kind: "command", command: { name: "stop" } });
+  expect(parseInput("/create")).toEqual({ kind: "command", command: { name: "create" } });
+  expect(parseInput("/drop")).toEqual({ kind: "command", command: { name: "drop" } });
   expect(parseInput("/quit now")).toEqual({ kind: "error", message: "use: /quit" });
   expect(parseInput("/foo")).toEqual({ kind: "error", message: "unknown command '/foo'" });
 });
@@ -55,7 +57,7 @@ test("Tab completes a command name, prefix matches first, then fuzzy ones", () =
   expect(labels("/sp")).toEqual(["/stop"]);
   expect(labels("/s")).toEqual(["/stop", "/close"]);
   expect(labels("/QU")).toEqual(["/quit"]);
-  expect(labels("/")).toEqual(["/close", "/pomodoro", "/project", "/quit", "/stop"]);
+  expect(labels("/")).toEqual(["/close", "/create", "/drop", "/pomodoro", "/project", "/quit", "/stop"]);
   expect(labels("/xyz")).toEqual([]);
 });
 

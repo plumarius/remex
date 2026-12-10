@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // A stand-in for the GitHub CLI, for live checks and tests: it answers the
-// read-only `gh api` calls remex makes with fixed data, and never uses the
-// network. Point remex at it with REMEX_GH_BIN=dev/fakegh.
+// `gh api` calls remex makes with fixed data, and never uses the network.
+// Point remex at it with REMEX_GH_BIN=dev/fakegh.
 //
 // - remex-demo/big has two open milestones and a commit from today. Today it
 //   merged 3 pull requests: one with the milestone "Hosted demo", one that
@@ -20,6 +20,10 @@
 // - FAKEGH_FAIL_CI=1 makes only the read of the workflow runs fail, with HTTP 502.
 // - FAKEGH_FAIL_PULLS=1 makes only the read of the open pull requests fail, with HTTP 502.
 // - FAKEGH_FAIL_ISSUES=1 makes only the read of a milestone's open issues fail, with HTTP 502.
+// - A POST to repos/<repo>/milestones creates a milestone, with the next
+//   number. A title the repo already has fails with HTTP 422, as on GitHub.
+//   With FAKEGH_STATE=<file>, the new milestones are kept in that file, and
+//   later reads of the repo's milestones list them too.
 
 const [command, path = ""] = process.argv.slice(2);
 
@@ -126,14 +130,34 @@ if (workflow !== undefined) {
 }
 
 if (what === "milestones") {
-  answer(
-    big
-      ? [
-          { number: 3, title: "Later things", due_on: null, open_issues: 9, closed_issues: 0 },
-          { number: 2, title: "Hosted demo", due_on: daysFromNow(30), open_issues: 34, closed_issues: 11 },
-        ]
-      : [],
-  );
+  const fixed = big
+    ? [
+        { number: 3, title: "Later things", due_on: null, open_issues: 9, closed_issues: 0 },
+        { number: 2, title: "Hosted demo", due_on: daysFromNow(30), open_issues: 34, closed_issues: 11 },
+      ]
+    : [];
+  const state = process.env.FAKEGH_STATE;
+  const saved: Record<string, typeof fixed> = state && (await Bun.file(state).exists()) ? await Bun.file(state).json() : {};
+  const milestones = [...fixed, ...(saved[repo] ?? [])];
+  if (process.argv.includes("--method")) {
+    // A new milestone (github.ts, createMilestone): -f title=..., -f description=..., -f due_on=...
+    if (!process.argv.includes("POST")) fail(`fakegh: no answer for 'gh api ${path}' with that method`);
+    const fields = new Map(process.argv.flatMap((arg, i) => (process.argv[i - 1] === "-f" ? [arg.split(/=(.*)/s).slice(0, 2) as [string, string]] : [])));
+    const title = fields.get("title") ?? "";
+    if (title === "") fail("gh: Validation Failed (HTTP 422)");
+    if (milestones.some((m) => m.title === title)) fail("gh: Validation Failed (HTTP 422)");
+    const created = {
+      number: Math.max(0, ...milestones.map((m) => m.number)) + 1,
+      title,
+      description: fields.get("description") ?? "",
+      due_on: fields.get("due_on") ?? null,
+      open_issues: 0,
+      closed_issues: 0,
+    };
+    if (state) await Bun.write(state, JSON.stringify({ ...saved, [repo]: [...(saved[repo] ?? []), created] }));
+    answer(created);
+  }
+  answer(milestones);
 } else if (what === "issues") {
   // The closed issues of a milestone: one closed an hour ago in big.
   answer(big ? [{ number: 12, closed_at: daysFromNow(-1 / 24) }] : []);
