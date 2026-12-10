@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import type { TranscriptEntry, TurnResult } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import { DEFAULT_SETTINGS, type ProjectName } from "./config.ts";
+import type { Read } from "./attention.ts";
 import type { DayStatus } from "./files.ts";
+import type { FactsResult, MilestoneIssues } from "./facts.ts";
 import type { PomodoroEntry } from "./pomodoro.ts";
 import type { Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
@@ -858,4 +860,111 @@ test("the opening offers the destination of the current project, not of the firs
   await remex.open();
   const [message] = host.messages;
   expect(message).toMatchObject({ kind: "opening", destination: { project: "remex", exists: false } });
+});
+
+/** Facts whose current milestone is number 2, `title`. */
+const withMilestone = (title: string): FactsResult => ({
+  ok: true,
+  facts: { milestone: { number: 2, title, due: null, open: 1, closed: 0 }, lastChange: null },
+});
+
+/** A list of one open issue in the milestone `title`. */
+const oneIssue = (title: string, issue: string): Read<MilestoneIssues> => ({
+  ok: true,
+  value: { title, oldest: [{ author: "inside", number: 7, title: issue, labels: [] }], total: 1 },
+});
+
+/** A remex with two projects whose milestones have one open issue each, on a new day. */
+async function startWithIssues() {
+  const host = testHost({ "me/honk": withMilestone("Hosted honk"), "me/remex": withMilestone("Next step") });
+  host.now = at(0);
+  host.issues = { "me/honk": oneIssue("Hosted honk", "Add a theme"), "me/remex": oneIssue("Next step", "List the issues") };
+  const remex = await Remex.start(host, TWO);
+  return { host, remex };
+}
+
+const issuesOf = (message: Message | undefined) => (message?.kind === "you" || message?.kind === "opening" ? message.issues : "not a message with issues");
+
+test("the opening carries the open issues of the current project's milestone only", async () => {
+  const { host, remex } = await startWithIssues();
+  await remex.open();
+  expect(host.issueCalls).toEqual([
+    { repo: "me/honk", milestone: 2 },
+    { repo: "me/remex", milestone: 2 },
+  ]);
+  expect(issuesOf(host.messages[0])).toBe('honk, milestone "Hosted honk", open issues (1 of 1, oldest first):\n  #7 "Add a theme"');
+  // The facts block does not change: each project keeps its one line.
+  expect(host.messages[0]?.facts).not.toContain("Add a theme");
+  remex.submit("hi");
+  await settle();
+  expect(issuesOf(host.messages[1])).toBeNull();
+});
+
+test("after a switch, the next message carries the new project's list once", async () => {
+  const { host, remex } = await startWithIssues();
+  await remex.open();
+  remex.selectProject("remex");
+  remex.submit("first");
+  await settle();
+  remex.submit("second");
+  await settle();
+  expect(host.messages.map(issuesOf)).toEqual([
+    'honk, milestone "Hosted honk", open issues (1 of 1, oldest first):\n  #7 "Add a theme"',
+    'remex, milestone "Next step", open issues (1 of 1, oldest first):\n  #7 "List the issues"',
+    null,
+  ]);
+  // A switch back carries the list again: it may have changed since.
+  remex.selectProject("honk");
+  remex.submit("third");
+  await settle();
+  expect(issuesOf(host.messages[3])).toBe('honk, milestone "Hosted honk", open issues (1 of 1, oldest first):\n  #7 "Add a theme"');
+});
+
+test("a list that fails to read fails on its own, and goes again with the next message", async () => {
+  const { host, remex } = await startWithIssues();
+  host.readMilestoneIssues = async () => {
+    throw new Error("gh: Server Error (HTTP 502)");
+  };
+  await remex.open();
+  expect(issuesOf(host.messages[0])).toBe("honk, open issues of the milestone: could not read (HTTP 502)");
+  expect(host.messages[0]?.facts).toContain('honk | milestone "Hosted honk"');
+
+  // A read that failed is not kept: the next refresh reads it again.
+  host.readMilestoneIssues = async (repo) => host.issues[repo]!;
+  await remex.refreshFacts();
+  remex.submit("hi");
+  await settle();
+  remex.submit("again");
+  await settle();
+  expect(host.messages.slice(1).map(issuesOf)).toEqual(['honk, milestone "Hosted honk", open issues (1 of 1, oldest first):\n  #7 "Add a theme"', null]);
+});
+
+test("when the facts cannot be read, the list fails too: no older milestone stands in", async () => {
+  const { host, remex } = await startWithIssues();
+  await remex.refreshFacts();
+  host.readFacts = async () => ({ ok: false, error: "gh: Bad Gateway (HTTP 502)" });
+  host.issueCalls = [];
+  host.statuses = {};
+  await remex.open();
+  expect(host.issueCalls).toEqual([]);
+  expect(issuesOf(host.messages[0])).toBe("honk, open issues of the milestone: could not read (HTTP 502)");
+});
+
+test("a project with no milestone has no list, and a start on a day already open sends none", async () => {
+  const host = testHost({ "me/honk": { ok: true, facts: { milestone: null, lastChange: null } } });
+  const remex = await Remex.start(host, ONE_PROJECT);
+  await remex.open();
+  expect(host.issueCalls).toEqual([]);
+  expect(issuesOf(host.messages[0])).toBeNull();
+
+  const again = await startWithIssues();
+  again.host.statuses = { ...OPEN };
+  again.host.transcripts = { "2026-12-09": TALKED };
+  again.host.now = new Date(2026, 11, 9, 15, 0);
+  const restarted = await Remex.start(again.host, TWO);
+  await restarted.open();
+  restarted.submit("hi");
+  await settle();
+  expect(again.host.messages.map((m) => m.kind)).toEqual(["welcome back", "you"]);
+  expect(issuesOf(again.host.messages[1])).toBeNull();
 });

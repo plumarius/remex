@@ -30,7 +30,7 @@ const answer = (text: string) => (input: AttemptInput): Attempt => {
 };
 
 const NO_FILE: Destination = { project: "honk" as ProjectName, exists: false };
-const you = (text: string): Message => ({ kind: "you", text, at: AT, facts: "honk | no milestone" });
+const you = (text: string): Message => ({ kind: "you", text, at: AT, facts: "honk | no milestone", issues: null });
 
 async function newCoach(claude: Claude) {
   const dir = await mkdtemp(join(tmpdir(), "remex-coach-"));
@@ -163,7 +163,7 @@ test("a sessions.json that does not parse starts a new session, and the coach st
 
 test("an opening keeps only the coach's side in the transcript", async () => {
   const { turn, coach } = await newCoach(fakeClaude([answer("Morning.")]));
-  await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", lastDay: null, destination: NO_FILE, leftOpen: null });
+  await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", issues: null, lastDay: null, destination: NO_FILE, leftOpen: null });
   expect(await coach.transcript(DAY)).toEqual([expect.objectContaining({ from: "coach", text: "Morning.", greeting: true })]);
 });
 
@@ -230,7 +230,7 @@ test("the days with a transcript, oldest first", async () => {
 
 test("a failed opening leaves no transcript file, so the day does not count as used", async () => {
   const { coach, turn } = await newCoach(fakeClaude([async () => ({ ok: false, reason: "other", error: "no network" })]));
-  const opening: Message = { kind: "opening", at: AT, facts: "", lastDay: null, destination: { project: "honk" as ProjectName, exists: false }, leftOpen: null };
+  const opening: Message = { kind: "opening", at: AT, facts: "", issues: null, lastDay: null, destination: { project: "honk" as ProjectName, exists: false }, leftOpen: null };
   await turn("", undefined, opening);
   expect(await coach.transcriptDays()).toEqual([]);
 });

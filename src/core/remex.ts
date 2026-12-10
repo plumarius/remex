@@ -4,13 +4,13 @@
 import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
 import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
 import { type Coach, isReturn, talked, type TurnResult } from "./coach.ts";
-import { factsBlock, type LeftOpen, type Message } from "./coachMessages.ts";
+import { factsBlock, issuesList, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type PomodoroSettings, type ProjectName } from "./config.ts";
 import { type Attention, type MainCi, type OpenPulls, type Read, settled } from "./attention.ts";
-import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
+import { type FactsResult, type FactsState, type MilestoneIssues, nextFactsState } from "./facts.ts";
 import {
   catchUp,
   durationLine,
@@ -51,6 +51,11 @@ export interface RemexState {
   readonly facts: ReadonlyMap<ProjectName, FactsState>;
   /** What needs attention in each project that has a GitHub repo, from the last read. Only the coach sees it. */
   readonly attention: ReadonlyMap<ProjectName, Attention>;
+  /**
+   * The open issues of each project's current milestone, from the last read,
+   * or null for a project with no milestone. Only the coach sees them.
+   */
+  readonly issues: ReadonlyMap<ProjectName, Read<MilestoneIssues | null>>;
   /** The remex day of the last read, for lines such as "due in 30 days". */
   readonly today: Day;
   /** How many coach turns run now: more than 0 means the coach is thinking. */
@@ -76,6 +81,7 @@ function startState(startup: Startup, now: Date, saved: string | null): RemexSta
     projects: [],
     facts: new Map(),
     attention: new Map(),
+    issues: new Map(),
     today,
     turnsRunning: 0,
     timer: { kind: "idle" } as const,
@@ -111,6 +117,8 @@ export interface Host {
   readMainCi(repo: RepoSlug): Promise<Read<MainCi>>;
   /** Reads one repo's open pull requests. */
   readPulls(repo: RepoSlug): Promise<Read<OpenPulls>>;
+  /** Reads the open issues of one repo's milestone with the number `milestone`. */
+  readMilestoneIssues(repo: RepoSlug, milestone: number): Promise<Read<MilestoneIssues>>;
   /** Reads what happened in one repo from `from` to `to`, against the milestone with that number. */
   readDayWork(repo: RepoSlug, range: { milestone: number | null; from: Date; to: Date }): Promise<DayWorkResult>;
   coach: Pick<
@@ -143,6 +151,12 @@ export class Remex {
   #savedAt = 0;
   /** The error of the last read of the recent focus, already in the chat, or null when it worked. */
   #focusError: string | null = null;
+  /**
+   * The project whose list of open issues the coach has, or null for none.
+   * The coach keeps its conversation all day, so the list goes again only
+   * after a switch to another project, or after a read that failed.
+   */
+  #issuesHeard: ProjectName | null = null;
 
   /**
    * Builds remex with today's conversation so far in the chat, then the start
@@ -174,6 +188,8 @@ export class Remex {
     }
     const remex = new Remex(host, startup, earlier, { history, saved, returning });
     await remex.#restorePomodoro();
+    // A start on a day already open: the coach got the list in the opening.
+    remex.#issuesHeard = remex.#state.current;
     return remex;
   }
 
@@ -250,17 +266,33 @@ export class Remex {
     if (repo.kind !== "github") return;
     // A read that throws, such as a bug in parsing, shows on screen like a failed read.
     // Each part of what needs attention is its own read, and fails on its own.
-    const [read, ci, pulls] = await Promise.all([
-      this.#host.readFacts(repo.repo).catch((err): FactsResult => ({ ok: false, error: String(err) })),
+    const reading = this.#host.readFacts(repo.repo).catch((err): FactsResult => ({ ok: false, error: String(err) }));
+    const [read, ci, pulls, list] = await Promise.all([
+      reading,
       settled(this.#host.readMainCi(repo.repo)),
       settled(this.#host.readPulls(repo.repo)),
+      this.#readIssues(repo.repo, reading),
     ]);
     const needs: Attention = { ci, pulls };
     const now = this.#host.clock.now();
     const facts = new Map(this.#state.facts);
     facts.set(name, nextFactsState(this.#state.facts.get(name) ?? { kind: "reading" }, read, now));
     const attention = new Map(this.#state.attention).set(name, needs);
-    this.#set({ facts, attention, today: dayOf(now) });
+    const issues = new Map(this.#state.issues).set(name, list);
+    this.#set({ facts, attention, issues, today: dayOf(now) });
+  }
+
+  /**
+   * The open issues of the milestone that `reading` finds. When the facts
+   * cannot be read, the milestone is not known: the list fails with their
+   * error, and no milestone of an older read stands in.
+   */
+  async #readIssues(repo: RepoSlug, reading: Promise<FactsResult>): Promise<Read<MilestoneIssues | null>> {
+    const read = await reading;
+    if (!read.ok) return read;
+    const { milestone } = read.facts;
+    if (milestone === null) return { ok: true, value: null };
+    return settled(this.#host.readMilestoneIssues(repo, milestone.number));
   }
 
   /**
@@ -293,15 +325,21 @@ export class Remex {
       if (isNew) {
         const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };
         const leftOpen = await this.#leftOpen(day);
+        const issues = this.#state.issues.get(current);
         const result = await this.#coachTurn({
           kind: "opening",
           at,
           facts,
+          issues: issuesList(current, issues),
           lastDay: await coach.lastDayFile(day),
           destination,
           leftOpen,
         });
-        if (result.ok) await coach.setDayStatus(day, "open");
+        if (result.ok) {
+          // A list that could not be read goes again with the next message.
+          this.#issuesHeard = issues?.ok ? current : null;
+          await coach.setDayStatus(day, "open");
+        }
         // Offered once: a yes closes it in its file, a no ends it.
         if (result.ok && leftOpen !== null) await coach.setDayStatus(leftOpen.day, "close offered");
       } else {
@@ -319,7 +357,13 @@ export class Remex {
     this.#add({ kind: "you", text });
     const talk = (async () => {
       await this.#greet();
-      await this.#coachTurn({ kind: "you", text, at, facts: await this.#factsBlock(dayOf(at)) });
+      const facts = await this.#factsBlock(dayOf(at));
+      // The current project's list goes once after a switch to it.
+      const { current } = this.#state;
+      const issues = current === null || current === this.#issuesHeard ? undefined : this.#state.issues.get(current);
+      const list = current === null ? null : issuesList(current, issues);
+      const result = await this.#coachTurn({ kind: "you", text, at, facts, issues: list });
+      if (result.ok && issues?.ok) this.#issuesHeard = current;
     })();
     // Counted at once, though its turn starts after the greeting: a /close
     // typed right after it must wait for it.
