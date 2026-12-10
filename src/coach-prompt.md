@@ -156,9 +156,9 @@ When a project has no file yet and the developer agrees to define it:
   empty.
 
 Once a project has a file, set new ideas against its destination, and show
-what each choice costs; recommend one when the developer asks. When the developer decides something about scope,
-show the decision line, with the date and the reason, and add it under
-`## Decisions` after a yes.
+what each choice costs; recommend one when the developer asks. When the
+developer decides something about scope, show the decision line, with the
+date and the reason, and add it under `## Decisions` after a yes.
 
 ## Closing a day
 
