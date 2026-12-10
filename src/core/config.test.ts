@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, parseConfig, remexDir } from "./config.ts";
+import { DEFAULT_SETTINGS, loadConfig, parseConfig, remexDir } from "./config.ts";
 
 const where = { file: "/data/config.json", home: "/home/ada" };
 
@@ -18,7 +18,7 @@ test("a valid file lists the projects in file order, with ~ expanded", () => {
         { name: "honk", path: "/home/ada/code/honk" },
         { name: "other", path: "/srv/other" },
       ],
-      model: "sonnet",
+      settings: DEFAULT_SETTINGS,
     },
   } as never);
 });
@@ -39,6 +39,8 @@ test.each([
   ['{"projects": [{"name": "honk", "path": ["/a"]}]}', "expected text in 'path' of project 'honk'"],
   ['{"projects": [], "model": 4}', "expected text in 'model', such as 'sonnet'"],
   ['{"projects": [], "model": " "}', "expected text in 'model', such as 'sonnet'"],
+  ['{"projects": [], "pomodoroMinutes": 0}', "expected a whole number of minutes in 'pomodoroMinutes', such as 25"],
+  ['{"projects": [], "breakMinutes": "5"}', "expected a whole number of minutes in 'breakMinutes', such as 25"],
   ['{"projects": [{"name": "honk", "path": "code/honk"}]}', "project 'honk' needs a full 'path', such as '~/code/honk'"],
 ])("%s is invalid: %s", (text, problem) => {
   const result = parseConfig(text, where);
@@ -60,10 +62,16 @@ test("loadConfig says when the file is missing, and reads it when it is there", 
   expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "missing", file: join(dir, "config.json") });
 
   await writeFile(join(dir, "config.json"), '{"projects": []}');
-  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], model: "sonnet" } });
+  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], settings: DEFAULT_SETTINGS } });
 
   await writeFile(join(dir, "config.json"), '{"projects": [], "model": " opus "}');
-  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], model: "opus" } });
+  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], settings: { ...DEFAULT_SETTINGS, model: "opus" } } });
+
+  await writeFile(join(dir, "config.json"), '{"projects": [], "pomodoroMinutes": 50, "breakMinutes": 10}');
+  expect(await loadConfig(dir, "/home/ada")).toEqual({
+    kind: "ok",
+    config: { projects: [], settings: { model: "sonnet", pomodoroMinutes: 50, breakMinutes: 10 } },
+  });
 });
 
 test("a REMEX_DIR that is a file gets a message the user can act on", async () => {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
-import type { ProjectName } from "../core/config.ts";
+import { DEFAULT_SETTINGS, type ProjectName } from "../core/config.ts";
 import type { FactsResult, Milestone } from "../core/facts.ts";
 import type { Day } from "../shared/day.ts";
 import type { Startup } from "../core/projects.ts";
@@ -12,7 +12,7 @@ import type { RepoSlug } from "../core/repo.ts";
 import { App } from "./App.tsx";
 import { DARK } from "./theme.ts";
 
-const NO_PROJECTS: Startup = { kind: "ok", projects: [], model: "sonnet" };
+const NO_PROJECTS: Startup = { kind: "ok", projects: [], settings: DEFAULT_SETTINGS };
 
 async function renderApp({ size = { width: 100, height: 24 }, startup = NO_PROJECTS, host = testHost() } = {}) {
   let quits = 0;
@@ -75,7 +75,7 @@ test("the sidebar lists the projects in file order, with a note for each problem
     size: { width: 100, height: 18 },
     startup: {
       kind: "ok",
-      model: "sonnet",
+      settings: DEFAULT_SETTINGS,
       projects: [
         { name: name("zeta"), repo: { kind: "github", repo: "someone/zeta" as RepoSlug } },
         { name: name("alpha"), repo: { kind: "problem", note: "not a git clone" } },
@@ -120,7 +120,7 @@ const facts = (milestone: Partial<Milestone> | null, lastChange: Date) => ({
 async function sidebarAfterRead(results: Record<string, FactsResult>, host = testHost(results)) {
   const remex = await Remex.start(host, {
     kind: "ok",
-    model: "sonnet",
+    settings: DEFAULT_SETTINGS,
     projects: [
       { name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } },
       { name: name("other"), repo: { kind: "github", repo: "me/other" as RepoSlug } },
@@ -179,7 +179,7 @@ test("a read that throws shows like a failed read", async () => {
   host.readFacts = async () => {
     throw new Error("parse bug");
   };
-  const remex = await Remex.start(host, { kind: "ok", projects: [{ name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } }], model: "sonnet" });
+  const remex = await Remex.start(host, { kind: "ok", projects: [{ name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } }], settings: DEFAULT_SETTINGS });
   await remex.refreshFacts();
   expect(remex.snapshot().facts.get(name("honk"))).toEqual({ kind: "failed", error: "Error: parse bug" });
 });
@@ -252,4 +252,36 @@ test("today's conversation so far shows on start", async () => {
   const app = await renderApp({ host });
   const screen = await app.screen();
   expect(screen).toMatch(/you\s+morning[^]*coach\s+Morning\. The milestone is due in 7 days\./);
+});
+
+const HONK: Startup = {
+  kind: "ok",
+  settings: DEFAULT_SETTINGS,
+  projects: [{ name: name("honk"), repo: { kind: "problem", note: "no GitHub origin" } }],
+};
+
+test("a pomodoro counts down in the status bar, and its minutes show in the sidebar", async () => {
+  const host = testHost();
+  const app = await renderApp({ startup: HONK, host });
+  await app.type("/pomodoro honk server login");
+  host.now = new Date(TEST_NOW.getTime() + (7 * 60 + 18) * 1000);
+  await act(async () => void app.remex.tick());
+  const running = await app.screen();
+  expect(running).toContain('remex  pomodoro 1 | honk | "server login" | 17:42');
+  expect(running).not.toContain("today:");
+
+  host.now = new Date(TEST_NOW.getTime() + 12 * 60_000);
+  await app.type("/stop");
+  await act(() => new Promise((done) => setTimeout(done, 0)));
+  const stopped = await app.screen();
+  expect(stopped).toMatch(/honk\s*│?\s*\n.*today: 12m/);
+  expect(stopped).toContain("Ctrl+C or /quit to leave");
+});
+
+test("a command shows the arguments still to type, dimmed after the cursor", async () => {
+  const app = await renderApp({ startup: HONK });
+  await act(async () => app.mockInput.typeText("/pomodoro honk"));
+  expect(await app.screen()).toContain("> /pomodoro honk <intention>");
+  await act(async () => app.mockInput.typeText(" server"));
+  expect(await app.screen()).not.toContain("<intention>");
 });

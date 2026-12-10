@@ -5,7 +5,10 @@ import type { TranscriptEntry } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import type { DayStatus } from "./files.ts";
 import type { FactsResult } from "./facts.ts";
+import type { PomodoroEntry, Timer } from "./pomodoro.ts";
+import type { Running } from "./pomodoroStore.ts";
 import type { Host } from "./remex.ts";
+import { dayOf } from "../shared/day.ts";
 
 /** 2026-12-09 at 10:40 local time, a Wednesday. */
 export const TEST_NOW = new Date(2026, 11, 9, 10, 40);
@@ -18,6 +21,8 @@ export function testHost(
   transcripts: Record<string, TranscriptEntry[]>;
   statuses: Record<string, DayStatus>;
   files: Set<string>;
+  pomodoroEntries: PomodoroEntry[];
+  running: Running | null;
 } {
   const host = {
     now: TEST_NOW,
@@ -29,6 +34,10 @@ export function testHost(
     statuses: {} as Record<string, DayStatus>,
     /** The files coach.hasFile() finds, such as "projects/honk.md". */
     files: new Set<string>(),
+    /** The pomodoro record, all days. */
+    pomodoroEntries: [] as PomodoroEntry[],
+    /** What running.json holds. */
+    running: null as Running | null,
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
@@ -48,6 +57,16 @@ export function testHost(
       },
       lastDayFile: async () => null,
       hasFile: async (path: string) => host.files.has(path),
+    },
+    pomodoros: {
+      entries: async (day: string) => host.pomodoroEntries.filter((e) => dayOf(new Date(e.start)) === day),
+      record: async (entry: PomodoroEntry) => {
+        host.pomodoroEntries.push(entry);
+      },
+      running: async () => host.running,
+      saveRunning: async (timer: Timer, seen: Date) => {
+        host.running = timer.kind === "idle" ? null : { timer, seen };
+      },
     },
   };
   return host;

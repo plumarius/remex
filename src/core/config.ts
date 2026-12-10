@@ -19,12 +19,21 @@ interface ProjectConfig {
 interface Config {
   /** In the order of the file. Names are unique. */
   projects: ProjectConfig[];
-  /** The Claude model the coach uses, such as "sonnet". */
-  model: string;
+  settings: Settings;
 }
 
-/** The coach's model when the config does not name one. */
-export const DEFAULT_MODEL = "sonnet";
+/** The keys of config.json besides the projects. Each has a default. */
+export interface Settings {
+  /** The Claude model the coach uses, such as "sonnet". */
+  model: string;
+  /** The length of a pomodoro's work part. */
+  pomodoroMinutes: number;
+  /** The length of the break after it. */
+  breakMinutes: number;
+}
+
+/** The settings when the config leaves them out, or when there is no config. */
+export const DEFAULT_SETTINGS: Settings = { model: "sonnet", pomodoroMinutes: 25, breakMinutes: 5 };
 
 /** The example the chat shows when there is no config file. */
 export const EXAMPLE_CONFIG = `{
@@ -92,9 +101,20 @@ export function parseConfig(text: string, { file, home }: { file: string; home: 
     }
     projects.push({ name: name as ProjectName, path });
   }
-  const { model = DEFAULT_MODEL } = data;
+  const {
+    model = DEFAULT_SETTINGS.model,
+    pomodoroMinutes = DEFAULT_SETTINGS.pomodoroMinutes,
+    breakMinutes = DEFAULT_SETTINGS.breakMinutes,
+  } = data;
   if (typeof model !== "string" || model.trim() === "") return invalid("expected text in 'model', such as 'sonnet'");
-  return { kind: "ok", config: { projects, model: model.trim() } };
+  for (const [key, value] of [
+    ["pomodoroMinutes", pomodoroMinutes],
+    ["breakMinutes", breakMinutes],
+  ] as const) {
+    if (!Number.isInteger(value) || (value as number) < 1) return invalid(`expected a whole number of minutes in '${key}', such as 25`);
+  }
+  const settings = { model: model.trim(), pomodoroMinutes: pomodoroMinutes as number, breakMinutes: breakMinutes as number };
+  return { kind: "ok", config: { projects, settings } };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

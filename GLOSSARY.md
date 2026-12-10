@@ -15,3 +15,15 @@ scope and the decisions about scope. It lives in `projects/<name>.md` in
 `REMEX_DIR`. A milestone says what comes next; the destination says where
 the project ends.
 _Avoid_: goal, vision, roadmap
+
+**Pomodoro**:
+A fixed time of work on one project with one intention, 25 minutes by
+default, then a short break. It measures the user's attention, not what
+changed in git. One stopped early with `/stop` is a cut pomodoro, and its
+real minutes still count.
+_Avoid_: session, focus block, sprint
+
+**Focused time**:
+The minutes of a day's pomodoros, finished and cut, added up per project.
+The pomodoro record in `REMEX_DIR/pomodoros/` is its one owner.
+_Avoid_: work time, tracked time

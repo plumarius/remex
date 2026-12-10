@@ -1,14 +1,26 @@
 // What remex shows and what a typed line does. The screen reads the state
 // through snapshot() and subscribe(), and sends each typed line to submit().
 
-import { type Clock, type Day, dayOf } from "../shared/day.ts";
+import { type Clock, clockTime, type Day, dayOf } from "../shared/day.ts";
 import type { Coach, TurnResult } from "./coach.ts";
 import { factsBlock, type Message } from "./coachMessages.ts";
 import { projectFile } from "./files.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type ProjectName } from "./config.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
-import type { ProjectView, Startup } from "./projects.ts";
+import {
+  catchUp,
+  durationLine,
+  type Lengths,
+  type PomodoroEntry,
+  startWork,
+  stop,
+  type Timer,
+  type TimerEvent,
+  type Work,
+} from "./pomodoro.ts";
+import type { PomodoroStore } from "./pomodoroStore.ts";
+import { type ProjectView, settingsOf, type Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 
 /** One line of the chat. Each kind has its own label on screen, so color is never the only sign. */
@@ -30,11 +42,27 @@ export interface RemexState {
   readonly today: Day;
   /** How many coach turns run now: more than 0 means the coach is thinking. */
   readonly turnsRunning: number;
+  /** The pomodoro or break that runs now. */
+  readonly timer: Timer;
+  /** The time of the last tick, for the countdown. */
+  readonly now: Date;
+  /** The finished and cut pomodoros of `day`, as the record holds them. */
+  readonly pomodoros: { readonly day: Day; readonly entries: readonly PomodoroEntry[] };
 }
 
 /** The state remex starts with: the projects, and what the chat says about the config. */
-function startState(startup: Startup, today: Day): RemexState {
-  const empty = { lines: [], projects: [], facts: new Map(), today, turnsRunning: 0 };
+function startState(startup: Startup, now: Date): RemexState {
+  const today = dayOf(now);
+  const empty = {
+    lines: [],
+    projects: [],
+    facts: new Map(),
+    today,
+    turnsRunning: 0,
+    timer: { kind: "idle" } as const,
+    now,
+    pomodoros: { day: today, entries: [] },
+  };
   switch (startup.kind) {
     case "ok":
       return { ...empty, projects: startup.projects };
@@ -59,8 +87,14 @@ export interface Host {
   /** Reads one repo's facts from GitHub. */
   readFacts(repo: RepoSlug): Promise<FactsResult>;
   coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile">;
+  pomodoros: Pick<PomodoroStore, "entries" | "record" | "running" | "saveRunning">;
   clock: Clock;
 }
+
+/** How often a running timer saves the time remex last ran, for a restart after a crash. */
+const SEEN_EVERY_MS = 60_000;
+/** How long a quit waits for the pomodoro writes. */
+const QUIT_WAIT_MS = 1000;
 
 export class Remex {
   #state: RemexState;
@@ -68,10 +102,16 @@ export class Remex {
   readonly #host: Host;
   /** Aborted on quit: it stops a coach turn that still runs. */
   readonly #quitting = new AbortController();
+  readonly #lengths: Lengths;
+  /** The pomodoro file writes, one after another, so they land in order. */
+  #writing: Promise<void> = Promise.resolve();
+  /** When running.json was last saved, in milliseconds. */
+  #savedAt = 0;
 
   /**
    * Builds remex with today's conversation so far in the chat, then the start
-   * lines, then `notes`, such as a bad REMEX_LOCALE.
+   * lines, then `notes`, such as a bad REMEX_LOCALE. A pomodoro that ran when
+   * remex stopped goes on, or is recorded.
    */
   static async start(host: Host, startup: Startup, notes: ChatLine[] = []): Promise<Remex> {
     let earlier: ChatLine[];
@@ -81,7 +121,9 @@ export class Remex {
     } catch (err) {
       earlier = [{ kind: "error", text: `cannot read today's conversation: ${(err as Error).message}` }];
     }
-    return new Remex(host, startup, [...earlier, ...notes]);
+    const remex = new Remex(host, startup, [...earlier, ...notes]);
+    await remex.#restorePomodoro();
+    return remex;
   }
 
   /** The greeting that runs now, if any: a typed line waits for it. */
@@ -90,7 +132,8 @@ export class Remex {
   /** `lines` show before the start lines, such as today's conversation so far. */
   private constructor(host: Host, startup: Startup, lines: ChatLine[]) {
     this.#host = host;
-    const state = startState(startup, dayOf(host.clock.now()));
+    this.#lengths = settingsOf(startup);
+    const state = startState(startup, host.clock.now());
     this.#state = { ...state, lines: [...lines, ...state.lines] };
   }
 
@@ -103,10 +146,16 @@ export class Remex {
     return () => this.#listeners.delete(listener);
   };
 
-  /** Leaves remex, and stops a coach turn that still runs. */
+  /**
+   * Leaves remex, and stops a coach turn that still runs. A running pomodoro
+   * is saved first, so a restart knows when remex stopped.
+   */
   quit(): void {
     this.#quitting.abort();
-    this.#host.quit();
+    if (this.#state.timer.kind !== "idle") this.#saveTimer(this.#state.timer, this.#host.clock.now());
+    // A write that hangs, such as on a lost network folder, must not keep remex open.
+    const waited = new Promise((done) => setTimeout(done, QUIT_WAIT_MS));
+    void Promise.race([this.#writing, waited]).then(() => this.#host.quit());
   }
 
   /** Handles one line the user typed and sent with Enter. */
@@ -244,9 +293,137 @@ export class Remex {
       case "quit":
         this.quit();
         return;
+      case "pomodoro":
+        this.#startPomodoro(command.project, command.intention);
+        return;
+      case "stop":
+        this.#stopTimer();
+        return;
       default:
-        return command.name satisfies never;
+        return command satisfies never;
     }
+  }
+
+  /**
+   * Moves the timer to the time now: work that reached its end is recorded,
+   * and its break starts. index.tsx calls it once a second. Returns what ended,
+   * for a notification.
+   */
+  tick(): TimerEvent[] {
+    return this.#catchUp(this.#state.timer, this.#state.now, this.#host.clock.now());
+  }
+
+  /** Moves `before`, as remex last saw it at `seen`, to `now`, and saves what changed. */
+  #catchUp(before: Timer, seen: Date, now: Date): TimerEvent[] {
+    const { timer, done, events } = catchUp({ timer: before, seen, now, lengths: this.#lengths });
+    if (done) {
+      this.#record(done);
+      if (done.cut) this.#add({ kind: "note", text: `the pomodoro was cut while remex was not running: ${minutesLine(done)}.` });
+    }
+    for (const event of events) this.#add({ kind: "note", text: eventLine(event, timer) });
+    const day = dayOf(now);
+    // A new day starts at 4:00: the sidebar shows that day.
+    if (day !== this.#state.today) this.#set({ today: day });
+    if (day !== this.#state.pomodoros.day) this.#loadPomodoros(now);
+    // With nothing running, nothing on screen changes.
+    if (before.kind === "idle" && timer.kind === "idle") return events;
+    this.#set({ timer, now });
+    if (timer.kind !== before.kind || (timer.kind !== "idle" && now.getTime() - this.#savedAt >= SEEN_EVERY_MS)) {
+      this.#saveTimer(timer, now);
+    }
+    return events;
+  }
+
+  #startPomodoro(name: string, intention: string): void {
+    const project = this.#state.projects.find((p) => p.name === name);
+    if (project === undefined) {
+      const names = this.#state.projects.map((p) => p.name).join(", ");
+      const known = names === "" ? "the config has no projects" : `use one of ${names}`;
+      this.#add({ kind: "error", text: `unknown project '${name}': ${known}` });
+      return;
+    }
+    const running = this.#state.timer;
+    if (running.kind === "work") {
+      this.#add({
+        kind: "error",
+        text: `pomodoro ${running.number} on ${running.project} is still running: '/stop' ends it`,
+      });
+      return;
+    }
+    // A break that runs ends: the user chose to work again.
+    const now = this.#host.clock.now();
+    const { day, entries } = this.#state.pomodoros;
+    const earlier = day === dayOf(now) ? entries.length : 0;
+    const timer = startWork({ project: project.name, intention, earlier, now, lengths: this.#lengths });
+    this.#set({ timer, now });
+    this.#add({ kind: "note", text: startLine(timer) });
+    this.#saveTimer(timer, now);
+  }
+
+  #stopTimer(): void {
+    const running = this.#state.timer;
+    if (running.kind === "idle") {
+      this.#add({ kind: "error", text: "no pomodoro or break is running" });
+      return;
+    }
+    const now = this.#host.clock.now();
+    const { timer, done } = stop(running, now);
+    this.#set({ timer, now });
+    if (running.kind === "work" && done) {
+      this.#add({ kind: "note", text: `pomodoro ${running.number} cut: ${minutesLine(done)}.` });
+      this.#record(done);
+    } else {
+      this.#add({ kind: "note", text: "break ended." });
+    }
+    this.#saveTimer(timer, now);
+  }
+
+  /** The pomodoro that ran when remex stopped: it goes on, or is recorded as cut. */
+  async #restorePomodoro(): Promise<void> {
+    const now = this.#host.clock.now();
+    try {
+      const saved = await this.#host.pomodoros.running();
+      if (saved !== null) this.#catchUp(saved.timer, saved.seen, now);
+    } catch (err) {
+      this.#add({ kind: "error", text: `cannot restore the running pomodoro: ${(err as Error).message}` });
+    }
+    // On its own: a problem with the running timer must not hide the day's record.
+    this.#loadPomodoros(now);
+    await this.#writing;
+  }
+
+  /** Adds `entry` to the record, and to the sidebar at once when it is of the day shown. */
+  #record(entry: PomodoroEntry): void {
+    const { day, entries } = this.#state.pomodoros;
+    if (dayOf(new Date(entry.start)) === day) this.#set({ pomodoros: { day, entries: [...entries, entry] } });
+    this.#write("save the pomodoro", () => this.#host.pomodoros.record(entry));
+  }
+
+  /** Reads the pomodoros of the day of `now`, after the writes before it. */
+  #loadPomodoros(now: Date): void {
+    const day = dayOf(now);
+    // Mark the day at once, so the next tick does not read it again.
+    if (day !== this.#state.pomodoros.day) this.#set({ pomodoros: { day, entries: [] } });
+    this.#write("read the pomodoros of the day", async () => {
+      const entries = await this.#host.pomodoros.entries(day);
+      if (this.#state.pomodoros.day === day) this.#set({ pomodoros: { day, entries } });
+    });
+  }
+
+  /** Saves the running timer, with `now` as the last time remex ran. */
+  #saveTimer(timer: Timer, now: Date): void {
+    this.#savedAt = now.getTime();
+    this.#write("save the running pomodoro", () => this.#host.pomodoros.saveRunning(timer, now));
+  }
+
+  /**
+   * Runs `task` after the file work before it, so the files change in order.
+   * A failure shows as "cannot <what>: ...", and the next task still runs.
+   */
+  #write(what: string, task: () => Promise<void>): void {
+    this.#writing = this.#writing.then(task).catch((err: Error) => {
+      this.#add({ kind: "error", text: `cannot ${what}: ${err.message}` });
+    });
   }
 
   #add(line: ChatLine): void {
@@ -257,4 +434,28 @@ export class Remex {
     this.#state = { ...this.#state, ...change };
     for (const listener of this.#listeners) listener();
   }
+}
+
+/** 'pomodoro 2 on honk: "server login", until 11:05.' */
+function startLine(timer: Work): string {
+  return `pomodoro ${timer.number} on ${timer.project}: ${JSON.stringify(timer.intention)}, until ${clockTime(timer.end)}.`;
+}
+
+/** The chat line for something that ended while remex ran. `timer` is the timer after it. */
+function eventLine(event: TimerEvent, timer: Timer): string {
+  switch (event.kind) {
+    case "work done": {
+      const breakEnd = timer.kind === "break" ? ` Break until ${clockTime(timer.end)}.` : "";
+      return `pomodoro done: ${event.project}, ${JSON.stringify(event.intention)}.${breakEnd}`;
+    }
+    case "break done":
+      return "break over.";
+    default:
+      return event satisfies never;
+  }
+}
+
+/** "12 minutes on honk" */
+function minutesLine(entry: PomodoroEntry): string {
+  return `${durationLine(entry.minutes)} on ${entry.project}`;
 }

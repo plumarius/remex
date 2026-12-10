@@ -14,8 +14,18 @@ bun install
 bun run start
 ```
 
-Type a line and press Enter: the coach answers in the chat. `/quit` or Ctrl+C
-leaves remex.
+Type a line and press Enter: the coach answers in the chat. A line that
+starts with `/` is a command:
+
+| Command | What it does |
+|---|---|
+| `/pomodoro honk server login` | Starts 25 minutes of work on the project `honk`, with the intention "server login". A 5 minute break follows by itself. |
+| `/stop` | Ends the pomodoro early, and its minutes still count. During a break, ends the break. |
+| `/quit` | Leaves remex, like Ctrl+C. |
+
+The status bar counts down, and the sidebar shows each project's focused time
+of the day. A pomodoro never calls the coach. If remex stops in the middle of
+one, it goes on after a restart while its time has not run out.
 
 remex needs the [GitHub CLI](https://cli.github.com) (`gh`) and
 [Claude Code](https://claude.com/claude-code) (`claude`), both logged in. The
@@ -33,11 +43,15 @@ remex keeps everything in one folder, `~/.remex`. List your projects in
     { "name": "honk", "path": "~/code/honk" },
     { "name": "other", "path": "~/code/other" }
   ],
-  "model": "sonnet"
+  "model": "sonnet",
+  "pomodoroMinutes": 25,
+  "breakMinutes": 5
 }
 ```
 
-`model` is the Claude model of the coach, and `sonnet` when left out.
+Every key but `projects` can be left out, and then has the value above.
+`model` is the Claude model of the coach. `pomodoroMinutes` and
+`breakMinutes` are the lengths of a pomodoro and of its break.
 
 | Variable | What it does |
 |---|---|

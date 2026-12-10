@@ -9,7 +9,8 @@
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import type { ColorInput, InputRenderable } from "@opentui/core";
 import { memo, useRef, useState, useSyncExternalStore } from "react";
-import { isCommand } from "../core/commands.ts";
+import { argsHint, isCommand } from "../core/commands.ts";
+import { timerLine } from "../core/pomodoro.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
 import { Sidebar } from "./Sidebar.tsx";
@@ -34,10 +35,18 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
     <box flexDirection="column" width="100%" height="100%" backgroundColor={c.bg}>
       <box flexDirection="row" flexGrow={1}>
         <Chat lines={state.lines} theme={theme} />
-        {width >= SIDEBAR_MIN_COLUMNS ? <Sidebar projects={state.projects} facts={state.facts} today={state.today} theme={theme} /> : null}
+        {width >= SIDEBAR_MIN_COLUMNS ? (
+          <Sidebar
+            projects={state.projects}
+            facts={state.facts}
+            today={state.today}
+            pomodoros={state.pomodoros.entries}
+            theme={theme}
+          />
+        ) : null}
       </box>
       <InputBar theme={theme} onSubmit={(line) => remex.submit(line)} />
-      <StatusBar thinking={state.turnsRunning > 0} theme={theme} />
+      <StatusBar thinking={state.turnsRunning > 0} timer={timerLine(state.timer, state.now)} theme={theme} />
     </box>
   );
 }
@@ -53,12 +62,13 @@ const LINE_STYLES: Record<ChatLine["kind"], { label: string; labelColor: Role; t
   note: { label: "remex", labelColor: "muted", textColor: "text" },
 };
 
-function Chat({ lines, theme }: { lines: readonly ChatLine[]; theme: Theme }) {
+/** Memoized: the countdown changes once a second, and the chat does not draw again for it. */
+const Chat = memo(function Chat({ lines, theme }: { lines: readonly ChatLine[]; theme: Theme }) {
   const c = theme.colors;
   return (
     <box title=" chat " titleColor={c.muted} border borderStyle="rounded" borderColor={c.border} flexGrow={1} paddingX={1}>
       {lines.length === 0 ? (
-        <text fg={c.muted}>Type a line and press Enter. /quit leaves remex.</text>
+        <text fg={c.muted}>Type a line and press Enter. /pomodoro starts a timer, /quit leaves remex.</text>
       ) : (
         <scrollbox stickyScroll stickyStart="bottom" flexGrow={1}>
           {lines.map((line, i) => (
@@ -68,7 +78,7 @@ function Chat({ lines, theme }: { lines: readonly ChatLine[]; theme: Theme }) {
       )}
     </box>
   );
-}
+});
 
 /** One chat line. Only a line that changed draws again, such as the coach's answer while it streams. */
 const ChatRow = memo(function ChatRow({ line, theme }: { line: ChatLine; theme: Theme }) {
@@ -86,14 +96,17 @@ const ChatRow = memo(function ChatRow({ line, theme }: { line: ChatLine; theme: 
 });
 
 const PROMPT = "> ";
+/** The padding before the prompt. An absolute child counts from inside the border. */
+const INPUT_PADDING = 1;
 
 function InputBar({ theme, onSubmit }: { theme: Theme; onSubmit: (line: string) => void }) {
   const c = theme.colors;
   // The input owns its text; remex clears it through this ref.
   const input = useRef<InputRenderable>(null);
+  const [text, setText] = useState("");
   // A line that starts with "/" is a command: the prompt turns to the command
   // color, and a band of light sweeps over it once. The "/" itself says it in words.
-  const [command, setCommand] = useState(false);
+  const command = isCommand(text);
   const center = useShimmer(command && theme.motion ? "command" : null, PROMPT.length);
   const promptColor = command ? c.command : c.you;
 
@@ -104,17 +117,18 @@ function InputBar({ theme, onSubmit }: { theme: Theme; onSubmit: (line: string) 
           <ShimmerText text={PROMPT} center={center} base={promptColor} light={c.text} />
         </strong>
       </text>
+      <ArgsHint text={text} input={input.current} theme={theme} />
       <input
         ref={input}
         focused
         flexGrow={1}
-        placeholder="Write to remex, or /quit"
+        placeholder="Write to remex, or /pomodoro, /stop, /quit"
         textColor={c.text}
         focusedTextColor={c.text}
         placeholderColor={c.muted}
         backgroundColor={c.panel}
         focusedBackgroundColor={c.panel}
-        onInput={(text) => setCommand(isCommand(text))}
+        onInput={setText}
         onSubmit={(line) => {
           onSubmit(line);
           // Clears the text, and calls onInput with "".
@@ -125,9 +139,29 @@ function InputBar({ theme, onSubmit }: { theme: Theme; onSubmit: (line: string) 
   );
 }
 
+/**
+ * The rest of a command, dimmed after the cursor, such as " <intention>" after
+ * "/pomodoro honk". It shows only while the cursor is at the end of the text
+ * and the hint fits: the input scrolls once the text fills it.
+ */
+function ArgsHint({ text, input, theme }: { text: string; input: InputRenderable | null; theme: Theme }) {
+  // The input's own width is not laid out yet while this draws: the terminal's is.
+  const room = useTerminalDimensions().width - 2 * (INPUT_PADDING + 1) - PROMPT.length;
+  const hint = argsHint(text);
+  if (hint === null || input === null) return null;
+  const cursor = input.visualCursor;
+  if (cursor.logicalCol !== text.length) return null;
+  if (cursor.visualCol + hint.length > room) return null;
+  return (
+    <box position="absolute" top={0} left={INPUT_PADDING + PROMPT.length + cursor.visualCol} height={1} zIndex={10}>
+      <text fg={theme.colors.muted}>{hint}</text>
+    </box>
+  );
+}
+
 const THINKING = "coach is thinking";
 
-function StatusBar({ thinking, theme }: { thinking: boolean; theme: Theme }) {
+function StatusBar({ thinking, timer, theme }: { thinking: boolean; timer: string | null; theme: Theme }) {
   const c = theme.colors;
   // While the coach thinks, a band of light sweeps over the words, again and again.
   const center = useShimmer(thinking && theme.motion ? "thinking" : null, THINKING.length, { loop: true });
@@ -137,6 +171,7 @@ function StatusBar({ thinking, theme }: { thinking: boolean; theme: Theme }) {
         <span fg={c.coach}>
           <strong>remex</strong>
         </span>
+        {timer !== null ? <span fg={c.good}>{`  ${timer}`}</span> : null}
         {thinking ? (
           <>
             {"  "}
@@ -144,7 +179,8 @@ function StatusBar({ thinking, theme }: { thinking: boolean; theme: Theme }) {
           </>
         ) : null}
       </text>
-      <text fg={c.muted}>Ctrl+C or /quit to leave</text>
+      {/* A running timer needs the room more than the reminder does. */}
+      {timer === null ? <text fg={c.muted}>Ctrl+C or /quit to leave</text> : null}
     </box>
   );
 }
