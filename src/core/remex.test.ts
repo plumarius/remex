@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { TurnResult } from "./coach.ts";
+import type { TranscriptEntry, TurnResult } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import { DEFAULT_SETTINGS, type ProjectName } from "./config.ts";
 import type { DayStatus } from "./files.ts";
@@ -17,15 +17,31 @@ const ONE_PROJECT: Startup = {
 };
 const OPEN: Record<string, DayStatus> = { "2026-12-09": "open" };
 
-/** A remex started at `now`, with the day `statuses` on disk. */
-async function startAt(now: Date, statuses: Record<string, DayStatus> = {}, startup = ONE_PROJECT) {
+/** The transcript of 2026-12-09, where the developer talked until 12:00: a later start is a return. */
+const TALKED: TranscriptEntry[] = [
+  { from: "coach", text: "Morning.", at: new Date(2026, 11, 9, 9, 0).toISOString(), greeting: true },
+  { from: "you", text: "fix login", at: new Date(2026, 11, 9, 12, 0).toISOString() },
+  { from: "coach", text: "Good.", at: new Date(2026, 11, 9, 12, 0).toISOString() },
+];
+
+/** A remex started at `now`, with the day `statuses` and `transcripts` on disk. */
+async function startAt(
+  now: Date,
+  statuses: Record<string, DayStatus> = {},
+  startup = ONE_PROJECT,
+  transcripts: Record<string, TranscriptEntry[]> = {},
+) {
   const host = testHost();
   host.now = now;
   host.statuses = { ...statuses };
+  host.transcripts = transcripts;
   const remex = await Remex.start(host, startup);
   const kinds = () => host.messages.map((message) => message.kind);
   return { host, remex, kinds };
 }
+
+/** A remex started at `now` on the open day 2026-12-09, with `lines` as its transcript. */
+const startOpenDay = (now: Date, lines: TranscriptEntry[] = TALKED) => startAt(now, OPEN, ONE_PROJECT, { "2026-12-09": lines });
 
 test("the first start of a day opens the day", async () => {
   const { remex, kinds } = await startAt(new Date(2026, 11, 9, 9, 0));
@@ -34,13 +50,26 @@ test("the first start of a day opens the day", async () => {
 });
 
 test("a later start on the same day gets a welcome back", async () => {
-  const { remex, kinds } = await startAt(new Date(2026, 11, 9, 15, 0), OPEN);
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 9, 15, 0));
   await remex.open();
   expect(kinds()).toEqual(["welcome back"]);
 });
 
+test("no welcome back while the coach's last greeting waits for an answer", async () => {
+  const welcomeBack: TranscriptEntry = { from: "coach", text: "Welcome back.", at: new Date(2026, 11, 9, 13, 0).toISOString(), greeting: true };
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 9, 15, 0), [...TALKED, welcomeBack]);
+  await remex.open();
+  expect(kinds()).toEqual([]);
+});
+
+test("no welcome back on a restart within 5 minutes of the last line", async () => {
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 9, 12, 4));
+  await remex.open();
+  expect(kinds()).toEqual([]);
+});
+
 test("before 4:00 it is still the day before: a welcome back", async () => {
-  const { remex, kinds } = await startAt(new Date(2026, 11, 10, 3, 0), OPEN);
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 10, 3, 0));
   await remex.open();
   expect(kinds()).toEqual(["welcome back"]);
 });
@@ -72,6 +101,19 @@ test("a transcript that cannot be read shows an error, and the day still opens",
   await remex.open();
   expect(remex.snapshot().lines[0]).toEqual({ kind: "error", text: "cannot read today's conversation: permission denied" });
   expect(host.messages.map((message) => message.kind)).toEqual(["opening"]);
+});
+
+test("on a day already open, a transcript that cannot be read shows the error and sends no welcome back", async () => {
+  const host = testHost();
+  host.now = new Date(2026, 11, 9, 15, 0);
+  host.statuses = { ...OPEN };
+  host.coach.transcript = async () => {
+    throw new Error("permission denied");
+  };
+  const remex = await Remex.start(host, ONE_PROJECT);
+  await remex.open();
+  expect(remex.snapshot().lines).toEqual([{ kind: "error", text: "cannot read today's conversation: permission denied" }]);
+  expect(host.messages).toEqual([]);
 });
 
 test("with no config or no projects, the coach does not open the day", async () => {
