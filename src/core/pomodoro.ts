@@ -120,6 +120,9 @@ export function focusedMinutes(entries: readonly PomodoroEntry[]): Map<ProjectNa
 /** How many days, the day itself included, a project's recent focus adds up. */
 export const FOCUS_DAYS = 7;
 
+/** How many days, the day itself included, remex looks back for a project's last pomodoro. */
+export const LOOKBACK_DAYS = 90;
+
 /** One project's recent focus, for the coach. */
 export interface RecentFocus {
   /** The minutes of the FOCUS_DAYS days up to the day it is for, that day included. */
@@ -128,16 +131,23 @@ export interface RecentFocus {
   lastDay: Day;
 }
 
+/** The days of `days` that remex looks at for the recent focus on `today`: LOOKBACK_DAYS days up to it. */
+export function lookback(days: readonly Day[], today: Day): Day[] {
+  return days.filter((day) => {
+    const ago = daysBetween(day, today);
+    return ago >= 0 && ago < LOOKBACK_DAYS;
+  });
+}
+
 /**
- * Each project's recent focus on `today`, from the pomodoros of `days`, added
- * to `start`. A project with no pomodoro in any of them is not in the map.
+ * Each project's recent focus on `today`, from the pomodoros of `days`. A
+ * project with no pomodoro in any of them is not in the map.
  */
 export function recentFocus(
   days: readonly { day: Day; entries: readonly PomodoroEntry[] }[],
   today: Day,
-  start: ReadonlyMap<ProjectName, RecentFocus> = new Map(),
 ): Map<ProjectName, RecentFocus> {
-  const focus = new Map(start);
+  const focus = new Map<ProjectName, RecentFocus>();
   for (const { day, entries } of days) {
     const ago = daysBetween(day, today);
     const counts = ago >= 0 && ago < FOCUS_DAYS;

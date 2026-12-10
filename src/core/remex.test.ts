@@ -86,7 +86,7 @@ test("the opening carries the facts as they are after the first read", async () 
   const host = testHost({ "me/honk": { ok: false, error: "no network" } });
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.open();
-  expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "honk | cannot read GitHub | no pomodoros yet" });
+  expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "honk | cannot read GitHub | no pomodoro in 90 days" });
 });
 
 test("the opening shows as a coach line, with no line from the user", async () => {
@@ -295,32 +295,30 @@ test("a running pomodoro saves the time once a minute, for a crash", async () =>
 test("a pomodoro across 4:00 belongs to the day it started in, and the sidebar moves to the new day", async () => {
   const { host, remex } = await startAt(new Date(2026, 11, 10, 3, 50), OPEN);
   remex.submit("/pomodoro honk late");
-  // Ticks come a second apart: the read of the new day ends before the pomodoro does.
-  runTo(remex, host, new Date(2026, 11, 10, 4, 5));
-  await settle();
   runTo(remex, host, new Date(2026, 11, 10, 4, 15));
   await settle();
   expect(host.pomodoroEntries).toMatchObject([{ intention: "late", minutes: 25 }]);
-  expect(remex.snapshot().pomodoros).toMatchObject({ day: "2026-12-10" as Day, entries: [] });
-  // The pomodoro of the day before now counts as earlier focus.
+  expect(remex.snapshot().pomodoros).toEqual({ day: "2026-12-10" as Day, entries: [] });
+  // For the coach, it counts on the day before.
   remex.submit("hi");
   await settle();
-  expect(host.messages.at(-1)).toMatchObject({ kind: "you", facts: expect.stringContaining("7 days: 25m | last pomodoro: yesterday") });
+  expect(host.messages.at(-1)).toMatchObject({ facts: expect.stringContaining("7 days: 25m | last pomodoro: yesterday") });
+});
+
+const honkPomodoro = (start: Date, minutes: number): PomodoroEntry => ({
+  project: "honk" as ProjectName,
+  intention: "work",
+  start: start.toISOString(),
+  minutes,
+  cut: false,
 });
 
 test("each line to the coach carries the focus of the last 7 days, today's new pomodoros too", async () => {
-  const pomodoro = (start: Date, minutes: number): PomodoroEntry => ({
-    project: "honk" as ProjectName,
-    intention: "work",
-    start: start.toISOString(),
-    minutes,
-    cut: false,
-  });
   const host = testHost();
   host.now = new Date(2026, 11, 9, 9, 0);
   host.statuses = { ...OPEN };
   // 7 days ago does not count; 6 days ago does.
-  host.pomodoroEntries = [pomodoro(new Date(2026, 11, 2, 10, 0), 50), pomodoro(new Date(2026, 11, 3, 10, 0), 40)];
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 11, 2, 10, 0), 50), honkPomodoro(new Date(2026, 11, 3, 10, 0), 40)];
   const remex = await Remex.start(host, ONE_PROJECT);
   remex.submit("hi");
   await settle();
@@ -331,6 +329,31 @@ test("each line to the coach carries the focus of the last 7 days, today's new p
   remex.submit("hi");
   await settle();
   expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 1h 5m | last pomodoro: today" });
+});
+
+test("a pomodoro record that cannot be read says so to the coach, and the next line reads it again", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 9, 9, 0), OPEN);
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 11, 8, 10, 0), 25)];
+  const days = host.pomodoros.days;
+  host.pomodoros.days = async () => {
+    throw new Error("EACCES");
+  };
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | pomodoros: could not read" });
+
+  host.pomodoros.days = days;
+  remex.submit("hi again");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 25m | last pomodoro: yesterday" });
+});
+
+test("a pomodoro older than 90 days is not looked at", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 9, 9, 0), OPEN);
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 8, 10, 10, 0), 25)];
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | no pomodoro in 90 days" });
 });
 
 test("after the computer slept past the end, the pomodoro counts up to the last tick, cut", async () => {

@@ -6,7 +6,7 @@
 import { clockTime, type Day, dayOf } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
 import { ageLine, daysAgoLine, dueLine, type FactsState, progressLine } from "./facts.ts";
-import { durationLine, FOCUS_DAYS, type RecentFocus } from "./pomodoro.ts";
+import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
 
@@ -46,9 +46,7 @@ export interface Destination {
  * One line per project, in the order of the config:
  *
  *   honk | milestone "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
- *   other | no milestone | last commit: 14 days ago | no pomodoros yet
- *
- * `focus` is null when the pomodoro record could not be read.
+ *   other | no milestone | last commit: 14 days ago | no pomodoro in 90 days
  */
 export function factsBlock({
   projects,
@@ -58,7 +56,7 @@ export function factsBlock({
 }: {
   projects: readonly ProjectView[];
   facts: ReadonlyMap<ProjectName, FactsState>;
-  focus: ReadonlyMap<ProjectName, RecentFocus> | null;
+  focus: FocusRead;
   today: Day;
 }): string {
   if (projects.length === 0) return "No projects in the config.";
@@ -67,16 +65,20 @@ export function factsBlock({
       [
         project.name,
         ...projectFacts(project, facts.get(project.name), today),
-        ...focusFacts(focus === null ? null : focus.get(project.name), today),
+        ...focusFacts(focus, project.name, today),
       ].join(" | "),
     )
     .join("\n");
 }
 
+/** A read of every project's recent focus from the pomodoro record. */
+export type FocusRead = { ok: true; focus: ReadonlyMap<ProjectName, RecentFocus> } | { ok: false; error: string };
+
 /** "7 days: 3h 10m | last pomodoro: yesterday", from the pomodoro record. */
-function focusFacts(focus: RecentFocus | undefined | null, today: Day): string[] {
-  if (focus === null) return ["pomodoros: could not read"];
-  if (focus === undefined) return ["no pomodoros yet"];
+function focusFacts(read: FocusRead, project: ProjectName, today: Day): string[] {
+  if (!read.ok) return ["pomodoros: could not read"];
+  const focus = read.focus.get(project);
+  if (focus === undefined) return [`no pomodoro in ${LOOKBACK_DAYS} days`];
   return [`${FOCUS_DAYS} days: ${durationLine(focus.minutes)}`, `last pomodoro: ${daysAgoLine(focus.lastDay, today)}`];
 }
 

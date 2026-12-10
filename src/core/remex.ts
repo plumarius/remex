@@ -4,7 +4,7 @@
 import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
 import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
 import type { Coach, TurnResult } from "./coach.ts";
-import { factsBlock, type LeftOpen, type Message } from "./coachMessages.ts";
+import { factsBlock, type FocusRead, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
@@ -13,8 +13,8 @@ import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
 import {
   catchUp,
   durationLine,
+  lookback,
   type PomodoroEntry,
-  type RecentFocus,
   recentFocus,
   startWork,
   stop,
@@ -54,16 +54,8 @@ export interface RemexState {
   readonly timer: Timer;
   /** The time of the last tick, for the countdown. */
   readonly now: Date;
-  /**
-   * The finished and cut pomodoros of `day`, as the record holds them, and
-   * the recent focus of the days before it, for the coach. `earlier` is null
-   * while the record is read, or when it could not be read.
-   */
-  readonly pomodoros: {
-    readonly day: Day;
-    readonly entries: readonly PomodoroEntry[];
-    readonly earlier: ReadonlyMap<ProjectName, RecentFocus> | null;
-  };
+  /** The finished and cut pomodoros of `day`, as the record holds them. */
+  readonly pomodoros: { readonly day: Day; readonly entries: readonly PomodoroEntry[] };
   /** The lines the user sent, oldest first, for Up and Down in the input. */
   readonly history: readonly string[];
 }
@@ -79,7 +71,7 @@ function startState(startup: Startup, now: Date): RemexState {
     turnsRunning: 0,
     timer: { kind: "idle" } as const,
     now,
-    pomodoros: { day: today, entries: [], earlier: null },
+    pomodoros: { day: today, entries: [] },
     history: [],
   };
   switch (startup.kind) {
@@ -252,7 +244,7 @@ export class Remex {
       const coach = this.#host.coach;
       const at = this.#host.clock.now();
       const day = dayOf(at);
-      const facts = this.#factsBlock();
+      const facts = await this.#factsBlock();
       if ((await coach.dayStatus(day)) === "new") {
         const destination = { project: firstProject.name, exists: await coach.hasFile(projectFile(firstProject.name)) };
         const leftOpen = await this.#leftOpen(day);
@@ -282,7 +274,7 @@ export class Remex {
     this.#add({ kind: "you", text });
     const talk = (async () => {
       await this.#greet();
-      await this.#coachTurn({ kind: "you", text, at, facts: this.#factsBlock() });
+      await this.#coachTurn({ kind: "you", text, at, facts: await this.#factsBlock() });
     })();
     // Counted at once, though its turn starts after the greeting: a /close
     // typed right after it must wait for it.
@@ -320,7 +312,7 @@ export class Remex {
   async #closeMessage(day: Day, at: Date): Promise<Message> {
     const file = await this.#host.coach.readFile(dayFile(day));
     const dayFacts = await this.#dayFacts(day, file);
-    return { kind: "close", at, facts: this.#factsBlock(), day, dayFacts, closed: file !== null && isClosed(file) };
+    return { kind: "close", at, facts: await this.#factsBlock(), day, dayFacts, closed: file !== null && isClosed(file) };
   }
 
   /** The facts of `day`, from its pomodoros, its GitHub work, and its `file`. */
@@ -384,11 +376,24 @@ export class Remex {
     return new Map(days);
   }
 
-  /** The facts block as of now, for the coach. */
-  #factsBlock(): string {
-    const { projects, facts, today, pomodoros } = this.#state;
-    const { day, entries, earlier } = pomodoros;
-    const focus = earlier === null ? null : recentFocus([{ day, entries }], day, earlier);
+  /**
+   * The facts block as of now, for the coach. The recent focus is read from
+   * the record each time, after the pomodoro saves before it, so it holds
+   * every finished pomodoro. The one that runs now is not in it yet.
+   */
+  async #factsBlock(): Promise<string> {
+    const today = this.#state.today;
+    let focus: FocusRead;
+    try {
+      await this.#writing;
+      const { pomodoros } = this.#host;
+      const days = lookback(await pomodoros.days(), today);
+      const record = await Promise.all(days.map(async (day) => ({ day, entries: await pomodoros.entries(day) })));
+      focus = { ok: true, focus: recentFocus(record, today) };
+    } catch (err) {
+      focus = { ok: false, error: (err as Error).message };
+    }
+    const { projects, facts } = this.#state;
     return factsBlock({ projects, facts, focus, today });
   }
 
@@ -556,37 +561,21 @@ export class Remex {
     await this.#writing;
   }
 
-  /**
-   * Adds `entry` to the record, and to the sidebar at once when it is of the
-   * day shown. A pomodoro that started before 4:00 and ended after it belongs
-   * to the day before, which was read already: it joins the earlier focus.
-   */
+  /** Adds `entry` to the record, and to the sidebar at once when it is of the day shown. */
   #record(entry: PomodoroEntry): void {
-    const { day, entries, earlier } = this.#state.pomodoros;
-    const entryDay = dayOf(new Date(entry.start));
-    if (entryDay === day) {
-      this.#set({ pomodoros: { day, entries: [...entries, entry], earlier } });
-    } else if (earlier !== null) {
-      this.#set({ pomodoros: { day, entries, earlier: recentFocus([{ day: entryDay, entries: [entry] }], day, earlier) } });
-    }
+    const { day, entries } = this.#state.pomodoros;
+    if (dayOf(new Date(entry.start)) === day) this.#set({ pomodoros: { day, entries: [...entries, entry] } });
     this.#write("save the pomodoro", () => this.#host.pomodoros.record(entry));
   }
 
-  /** Reads the pomodoros of the day of `now`, and the days before it, after the writes before it. */
+  /** Reads the pomodoros of the day of `now`, after the writes before it. */
   #loadPomodoros(now: Date): void {
     const day = dayOf(now);
     // Mark the day at once, so the next tick does not read it again.
-    if (day !== this.#state.pomodoros.day) this.#set({ pomodoros: { day, entries: [], earlier: null } });
+    if (day !== this.#state.pomodoros.day) this.#set({ pomodoros: { day, entries: [] } });
     this.#write("read the pomodoros of the day", async () => {
       const entries = await this.#host.pomodoros.entries(day);
-      if (this.#state.pomodoros.day === day) this.#set({ pomodoros: { ...this.#state.pomodoros, entries } });
-    });
-    // On its own: the days before only feed the coach, and must not hide today's record.
-    this.#write("read the pomodoros of the days before", async () => {
-      const { pomodoros } = this.#host;
-      const before = (await pomodoros.days()).filter((d) => d < day);
-      const days = await Promise.all(before.map(async (d) => ({ day: d, entries: await pomodoros.entries(d) })));
-      if (this.#state.pomodoros.day === day) this.#set({ pomodoros: { ...this.#state.pomodoros, earlier: recentFocus(days, day) } });
+      if (this.#state.pomodoros.day === day) this.#set({ pomodoros: { day, entries } });
     });
   }
 

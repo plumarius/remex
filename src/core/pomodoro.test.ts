@@ -6,6 +6,7 @@ import {
   countdown,
   durationLine,
   focusedMinutes,
+  lookback,
   type PomodoroEntry,
   recentFocus,
   startWork,
@@ -128,10 +129,9 @@ test("recent focus adds up the 7 days up to today and keeps the newest day of ea
     honk: { minutes: 40, lastDay: "2026-12-03" as Day },
     big: { minutes: 5, lastDay: "2026-12-03" as Day },
   });
+});
 
-  // Today's pomodoros go on top of the days before, without changing them.
-  const before = recentFocus(days, "2026-12-09" as Day);
-  const now = recentFocus([day("2026-12-09", ["honk", 25])], "2026-12-09" as Day, before);
-  expect(now.get(honk)).toEqual({ minutes: 65, lastDay: "2026-12-09" as Day });
-  expect(before.get(honk)).toEqual({ minutes: 40, lastDay: "2026-12-03" as Day });
+test("the lookback keeps the 90 days up to today, today included", () => {
+  const days = ["2026-09-10", "2026-09-11", "2026-12-09", "2026-12-10"] as Day[];
+  expect(lookback(days, "2026-12-09" as Day)).toEqual(["2026-09-11", "2026-12-09"] as Day[]);
 });
