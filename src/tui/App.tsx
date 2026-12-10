@@ -7,7 +7,7 @@
 //    status bar
 
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
-import type { InputRenderable } from "@opentui/core";
+import type { ColorInput, InputRenderable } from "@opentui/core";
 import { memo, useRef, useState, useSyncExternalStore } from "react";
 import { isCommand } from "../core/commands.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
@@ -37,7 +37,7 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
         {width >= SIDEBAR_MIN_COLUMNS ? <Sidebar projects={state.projects} facts={state.facts} today={state.today} theme={theme} /> : null}
       </box>
       <InputBar theme={theme} onSubmit={(line) => remex.submit(line)} />
-      <StatusBar theme={theme} />
+      <StatusBar thinking={state.turnsRunning > 0} theme={theme} />
     </box>
   );
 }
@@ -48,6 +48,7 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
  */
 const LINE_STYLES: Record<ChatLine["kind"], { label: string; labelColor: Role; textColor: Role }> = {
   you: { label: "you", labelColor: "you", textColor: "text" },
+  coach: { label: "coach", labelColor: "coach", textColor: "text" },
   error: { label: "error", labelColor: "error", textColor: "error" },
   note: { label: "remex", labelColor: "muted", textColor: "text" },
 };
@@ -69,7 +70,7 @@ function Chat({ lines, theme }: { lines: readonly ChatLine[]; theme: Theme }) {
   );
 }
 
-/** One chat line. Lines never change, so a new line leaves the old rows alone. */
+/** One chat line. Only a line that changed draws again, such as the coach's answer while it streams. */
 const ChatRow = memo(function ChatRow({ line, theme }: { line: ChatLine; theme: Theme }) {
   const style = LINE_STYLES[line.kind];
   return (
@@ -99,11 +100,9 @@ function InputBar({ theme, onSubmit }: { theme: Theme; onSubmit: (line: string) 
   return (
     <box border borderStyle="rounded" borderColor={c.border} backgroundColor={c.panel} height={3} flexDirection="row" paddingX={1}>
       <text flexShrink={0}>
-        {[...PROMPT].map((ch, i) => (
-          <span key={i} fg={shimmerColor({ index: i, center, base: promptColor, light: c.text })}>
-            <strong>{ch}</strong>
-          </span>
-        ))}
+        <strong>
+          <ShimmerText text={PROMPT} center={center} base={promptColor} light={c.text} />
+        </strong>
       </text>
       <input
         ref={input}
@@ -126,14 +125,35 @@ function InputBar({ theme, onSubmit }: { theme: Theme; onSubmit: (line: string) 
   );
 }
 
-function StatusBar({ theme }: { theme: Theme }) {
+const THINKING = "coach is thinking";
+
+function StatusBar({ thinking, theme }: { thinking: boolean; theme: Theme }) {
   const c = theme.colors;
+  // While the coach thinks, a band of light sweeps over the words, again and again.
+  const center = useShimmer(thinking && theme.motion ? "thinking" : null, THINKING.length, { loop: true });
   return (
     <box height={1} flexDirection="row" justifyContent="space-between" paddingX={1}>
-      <text fg={c.coach}>
-        <strong>remex</strong>
+      <text>
+        <span fg={c.coach}>
+          <strong>remex</strong>
+        </span>
+        {thinking ? (
+          <>
+            {"  "}
+            <ShimmerText text={THINKING} center={center} base={c.muted} light={c.text} />
+          </>
+        ) : null}
       </text>
       <text fg={c.muted}>Ctrl+C or /quit to leave</text>
     </box>
   );
+}
+
+/** `text`, one span per character, colored by the shimmer band at `center`. */
+function ShimmerText({ text, center, base, light }: { text: string; center: number | null; base: ColorInput; light: ColorInput }) {
+  return [...text].map((ch, i) => (
+    <span key={i} fg={shimmerColor({ index: i, center, base, light })}>
+      {ch}
+    </span>
+  ));
 }

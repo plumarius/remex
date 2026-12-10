@@ -14,7 +14,38 @@ bun install
 bun run start
 ```
 
-Type a line and press Enter. `/quit` or Ctrl+C leaves remex.
+Type a line and press Enter: the coach answers in the chat. `/quit` or Ctrl+C
+leaves remex.
+
+remex needs the [GitHub CLI](https://cli.github.com) (`gh`) and
+[Claude Code](https://claude.com/claude-code) (`claude`), both logged in. The
+coach runs `claude` with your own login. It can read and write files in
+remex's folder, and nothing else: no shell, no other files, no network.
+
+## Settings
+
+remex keeps everything in one folder, `~/.remex`. List your projects in
+`~/.remex/config.json`:
+
+```json
+{
+  "projects": [
+    { "name": "honk", "path": "~/code/honk" },
+    { "name": "other", "path": "~/code/other" }
+  ],
+  "model": "sonnet"
+}
+```
+
+`model` is the Claude model of the coach, and `sonnet` when left out.
+
+| Variable | What it does |
+|---|---|
+| `REMEX_DIR` | Another folder instead of `~/.remex`. |
+| `REMEX_LOCALE` | The coach's language: `en` (the default) or `es-AR`. |
+| `REMEX_CLAUDE_BIN` | The `claude` program to run. |
+| `REMEX_GH_BIN` | The `gh` program to run. |
+| `NO_COLOR` | Turns colors off (see below). |
 
 To build one binary for this machine into `dist/remex`:
 

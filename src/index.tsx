@@ -1,13 +1,17 @@
-// Starts remex: reads the config, makes the renderer, builds remex, and draws
-// the screen.
+// Starts remex: reads the config, makes the renderer, builds remex and its
+// coach, and draws the screen.
 
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 import { homedir } from "node:os";
-import { remexDir } from "./core/config.ts";
+import COACH_RULES from "./coach-prompt.md" with { type: "text" };
+import { spawnClaude } from "./core/claude.ts";
+import { Coach } from "./core/coach.ts";
+import { parseLocale, systemPrompt } from "./core/coachPrompt.ts";
+import { DEFAULT_MODEL, remexDir } from "./core/config.ts";
 import { readFacts, spawnGh } from "./core/github.ts";
 import { loadProjects } from "./core/projects.ts";
-import { Remex } from "./core/remex.ts";
+import { type ChatLine, Remex } from "./core/remex.ts";
 import { App } from "./tui/App.tsx";
 import { systemClock } from "./shared/day.ts";
 import { pickTheme } from "./tui/theme.ts";
@@ -16,8 +20,9 @@ import { pickTheme } from "./tui/theme.ts";
 const REFRESH_MS = 10 * 60 * 1000;
 
 const home = homedir();
+const dir = remexDir(process.env, home);
 // Read the projects while the renderer starts: neither waits for the other.
-const startup = loadProjects(remexDir(process.env, home), home);
+const loading = loadProjects(dir, home);
 
 // Ctrl+C goes through App, so remex quits the same way as with /quit.
 const renderer = await createCliRenderer({ exitOnCtrlC: false });
@@ -25,11 +30,25 @@ const renderer = await createCliRenderer({ exitOnCtrlC: false });
 // does not answer gets the dark theme.
 const mode = await renderer.waitForThemeMode(300);
 
+const startup = await loading;
+const { locale, problem } = parseLocale(process.env.REMEX_LOCALE);
+const notes: ChatLine[] = problem === null ? [] : [{ kind: "error", text: problem }];
+const coach = new Coach({
+  dir,
+  claude: spawnClaude({
+    bin: process.env.REMEX_CLAUDE_BIN || "claude",
+    cwd: dir,
+    model: startup.kind === "ok" ? startup.model : DEFAULT_MODEL,
+    systemPrompt: systemPrompt({ rules: COACH_RULES, locale, dir }),
+  }),
+});
+
 const gh = spawnGh(process.env.REMEX_GH_BIN || "gh");
-const remex = new Remex(
+const remex = await Remex.start(
   {
     clock: systemClock,
     readFacts: (repo) => readFacts(gh, repo),
+    coach,
     quit() {
       renderer.destroy();
       // destroy() gives the terminal back in a later step: wait for it.
@@ -42,7 +61,8 @@ const remex = new Remex(
       );
     },
   },
-  await startup,
+  startup,
+  notes,
 );
 
 createRoot(renderer).render(<App remex={remex} theme={pickTheme({ noColor: process.env.NO_COLOR, mode })} />);

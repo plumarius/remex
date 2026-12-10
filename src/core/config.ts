@@ -19,7 +19,12 @@ interface ProjectConfig {
 interface Config {
   /** In the order of the file. Names are unique. */
   projects: ProjectConfig[];
+  /** The Claude model the coach uses, such as "sonnet". */
+  model: string;
 }
+
+/** The coach's model when the config does not name one. */
+export const DEFAULT_MODEL = "sonnet";
 
 /** The example the chat shows when there is no config file. */
 export const EXAMPLE_CONFIG = `{
@@ -80,7 +85,9 @@ export function parseConfig(text: string, { file, home }: { file: string; home: 
     if (projects.some((p) => p.name === name)) return invalid(`two projects are named '${name}'`);
     projects.push({ name: name as ProjectName, path });
   }
-  return { kind: "ok", config: { projects } };
+  const { model = DEFAULT_MODEL } = data;
+  if (typeof model !== "string" || model.trim() === "") return invalid("expected text in 'model', such as 'sonnet'");
+  return { kind: "ok", config: { projects, model: model.trim() } };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

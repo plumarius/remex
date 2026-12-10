@@ -51,6 +51,27 @@ A tmux server may have no access to the macOS keychain, so the real `gh` in it
 says it is not logged in, while `gh` in your shell works. To check real data,
 call the code from your shell, such as `bun -e` with `readFacts(spawnGh("gh"), repo)`.
 
+### The coach
+
+The coach runs the `claude` CLI. Live checks use `dev/fakeclaude` instead,
+which streams a fixed answer in the same stream-json form, so a check does not
+spend the user's tokens:
+
+```sh
+REMEX_DIR=$S REMEX_CLAUDE_BIN=dev/fakeclaude bun run start
+```
+
+It says back the last line of its prompt. `FAKECLAUDE_FAIL=1` fails before any
+text, as a stale session does; `FAKECLAUDE_FAIL=midway` fails halfway;
+`FAKECLAUDE_FAIL=login` answers as a `claude` that is not logged in.
+`FAKECLAUDE_DELAY_MS` sets the time between pieces, and `FAKECLAUDE_LOG`
+names a file that gets the arguments of each run.
+
+A change to the coach prompt, or to the flags remex passes to `claude`, needs
+the real `claude`. Keep that check to a few turns, and say in the pull request
+how many you ran. As with `gh`, call the code from your shell when the tmux
+server cannot reach the keychain.
+
 ### Keep remex away from the user's real files
 
 All of the user's data lives in `REMEX_DIR`, which is `~/.remex` when the
