@@ -33,7 +33,7 @@ test("each pomodoro goes in the file of the day it started in, also before 4:00"
   await s.record(entry(new Date(2026, 11, 10, 3, 50), 12));
   await s.record(entry(new Date(2026, 11, 10, 9, 0)));
 
-  expect(await readdir(join(dir, "pomodoros"))).toEqual(["2026-12-09.jsonl", "2026-12-10.jsonl"]);
+  expect((await readdir(join(dir, "pomodoros"))).sort()).toEqual(["2026-12-09.jsonl", "2026-12-10.jsonl"]);
   expect((await s.entries("2026-12-09" as Day)).map((e) => e.minutes)).toEqual([25, 12]);
   expect(await s.entries("2026-12-11" as Day)).toEqual([]);
 });
