@@ -6,13 +6,14 @@
 //   +-- > input ---------------------------------------------------+
 //    status bar
 
-import { useKeyboard, useTerminalDimensions } from "@opentui/react";
-import type { ColorInput, InputRenderable } from "@opentui/core";
-import { memo, useRef, useState, useSyncExternalStore } from "react";
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
+import { type ColorInput, type InputRenderable, SyntaxStyle } from "@opentui/core";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { argsHint, isCommand } from "../core/commands.ts";
 import { timerLine } from "../core/pomodoro.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
+import { markdownStyles } from "./markdown.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import type { Role, Theme } from "./theme.ts";
 
@@ -65,6 +66,7 @@ const LINE_STYLES: Record<ChatLine["kind"], { label: string; labelColor: Role; t
 /** Memoized: the countdown changes once a second, and the chat does not draw again for it. */
 const Chat = memo(function Chat({ lines, theme }: { lines: readonly ChatLine[]; theme: Theme }) {
   const c = theme.colors;
+  const markdown = useMarkdownStyle(theme);
   return (
     <box title=" chat " titleColor={c.muted} border borderStyle="rounded" borderColor={c.border} flexGrow={1} paddingX={1}>
       {lines.length === 0 ? (
@@ -72,7 +74,7 @@ const Chat = memo(function Chat({ lines, theme }: { lines: readonly ChatLine[]; 
       ) : (
         <scrollbox stickyScroll stickyStart="bottom" flexGrow={1}>
           {lines.map((line, i) => (
-            <ChatRow key={i} line={line} theme={theme} />
+            <ChatRow key={i} line={line} theme={theme} markdown={markdown} />
           ))}
         </scrollbox>
       )}
@@ -80,17 +82,41 @@ const Chat = memo(function Chat({ lines, theme }: { lines: readonly ChatLine[]; 
   );
 });
 
-/** One chat line. Only a line that changed draws again, such as the coach's answer while it streams. */
-const ChatRow = memo(function ChatRow({ line, theme }: { line: ChatLine; theme: Theme }) {
+/** The markdown style for this theme, built once and freed when the theme changes. */
+function useMarkdownStyle(theme: Theme): SyntaxStyle {
+  const renderer = useRenderer();
+  const style = useMemo(() => SyntaxStyle.fromStyles(markdownStyles(theme.colors), renderer.nativeScene), [theme, renderer]);
+  useEffect(() => () => style.destroy(), [style]);
+  return style;
+}
+
+/**
+ * One chat line. Only a line that changed draws again, such as the coach's
+ * answer while it streams. The coach writes markdown, drawn with its marks
+ * hidden; the other lines are plain text.
+ */
+const ChatRow = memo(function ChatRow({ line, theme, markdown }: { line: ChatLine; theme: Theme; markdown: SyntaxStyle }) {
   const style = LINE_STYLES[line.kind];
   return (
     <box flexDirection="row" marginBottom={1}>
       <text width={7} flexShrink={0} fg={theme.colors[style.labelColor]}>
         <strong>{style.label}</strong>
       </text>
-      <text flexGrow={1} wrapMode="word" fg={theme.colors[style.textColor]}>
-        {line.text}
-      </text>
+      {line.kind === "coach" ? (
+        <markdown
+          flexGrow={1}
+          content={line.text}
+          streaming={line.streaming === true}
+          syntaxStyle={markdown}
+          conceal
+          fg={theme.colors[style.textColor]}
+          tableOptions={{ style: "columns" }}
+        />
+      ) : (
+        <text flexGrow={1} wrapMode="word" fg={theme.colors[style.textColor]}>
+          {line.text}
+        </text>
+      )}
     </box>
   );
 });

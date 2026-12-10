@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { TextAttributes } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { DEFAULT_SETTINGS, type ProjectName } from "../core/config.ts";
@@ -193,14 +194,13 @@ test("a typed line goes to the coach with its time, and the answer shows in the 
   expect(screen).toMatch(/coach\s+heard: hello coach/);
 });
 
-/** A coach whose turn waits until the test calls `finish`. */
-function slowCoach(host: ReturnType<typeof testHost>) {
+/** A coach whose turn sends `pieces`, then waits until the test calls `finish`. */
+function slowCoach(host: ReturnType<typeof testHost>, pieces = ["Let me", " think."]) {
   let finish: (result: TurnResult) => void = () => {};
   let signal: AbortSignal | null = null;
   host.coach.turn = (input) => {
     signal = input.signal;
-    input.onText("Let me");
-    input.onText(" think.");
+    for (const piece of pieces) input.onText(piece);
     return new Promise((resolve) => (finish = resolve));
   };
   return { finish: (result: TurnResult) => act(async () => finish(result)), signal: () => signal };
@@ -213,8 +213,47 @@ test("while the coach answers, the status bar says it is thinking", async () => 
   const during = await app.type("hi");
   expect(during).toContain("coach is thinking");
   expect(during).toMatch(/coach\s+Let me think\./);
+  expect(app.remex.snapshot().lines.at(-1)).toEqual({ kind: "coach", text: "Let me think.", streaming: true });
   await slow.finish({ ok: true, text: "Let me think." });
   expect(await app.screen()).not.toContain("coach is thinking");
+  expect(app.remex.snapshot().lines.at(-1)).toEqual({ kind: "coach", text: "Let me think." });
+});
+
+/** The spans of the screen whose text holds `text`. */
+function spansWith(app: Awaited<ReturnType<typeof renderApp>>, text: string) {
+  return app.captureSpans().lines.flatMap((line) => line.spans.filter((span) => span.text.includes(text)));
+}
+
+test("the coach's markdown shows with its marks hidden", async () => {
+  const host = testHost();
+  const answer = "The plan was **finish the login**, with *care*.\n\n- the logout page\n- the cookie test";
+  host.coach.turn = async (input) => {
+    input.onText(answer);
+    return { ok: true, text: answer };
+  };
+  const app = await renderApp({ host });
+  const screen = await app.type("hi");
+  expect(screen).toMatch(/coach\s+The plan was finish the login, with care\./);
+  expect(screen).toContain("- the logout page");
+  expect(screen).toContain("- the cookie test");
+  expect(screen).not.toContain("*");
+  const bold = spansWith(app, "finish the login");
+  expect(bold.length).toBeGreaterThan(0);
+  expect(bold.every((span) => (span.attributes & TextAttributes.BOLD) !== 0)).toBe(true);
+});
+
+test("an answer still arriving draws an open bold as bold, with no marks", async () => {
+  const host = testHost();
+  slowCoach(host, ["The plan was **finish", " the lo"]);
+  const app = await renderApp({ host });
+  const screen = await app.type("hi");
+  expect(screen).toMatch(/coach\s+The plan was finish the lo/);
+  expect(screen).not.toContain("*");
+});
+
+test("the user's lines and remex's notes stay plain text", async () => {
+  const app = await renderApp();
+  expect(await app.type("**not bold**")).toMatch(/you\s+\*\*not bold\*\*/);
 });
 
 test("a turn that fails says so, keeps what arrived, and the next line still works", async () => {
