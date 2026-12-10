@@ -46,3 +46,17 @@ test("a config remex cannot use gives no projects, and says why", async () => {
     folders: [],
   });
 });
+
+test("a folder that holds the data folder is left out of the folders the coach reads", async () => {
+  const top = await mkdtemp(join(tmpdir(), "remex-projects-"));
+  const dir = join(top, "dotfiles", ".remex");
+  await $`mkdir -p ${dir} ${top}/dotfiles-notes`;
+  await writeFile(
+    join(dir, "config.json"),
+    JSON.stringify({
+      projects: [{ name: "dotfiles", path: join(top, "dotfiles"), read: [join(top, "dotfiles-notes"), dir] }],
+    }),
+  );
+  const { folders } = await loadProjects(dir, "/home/ada");
+  expect(folders).toEqual([{ name: "dotfiles", folders: [join(top, "dotfiles-notes")] }] as never);
+});
