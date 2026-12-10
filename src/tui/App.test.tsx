@@ -78,9 +78,9 @@ test("the sidebar lists the projects in file order, with a note for each problem
       kind: "ok",
       settings: DEFAULT_SETTINGS,
       projects: [
-        { name: name("zeta"), repo: { kind: "github", repo: "someone/zeta" as RepoSlug } },
+        { name: name("zeta"), repo: { kind: "github", path: "/code/zeta", repo: "someone/zeta" as RepoSlug } },
         { name: name("alpha"), repo: { kind: "problem", note: "not a git clone" } },
-        { name: name("mid"), repo: { kind: "problem", note: "no GitHub origin" } },
+        { name: name("mid"), repo: { kind: "local", path: "/code/mid" } },
         { name: name("last"), repo: { kind: "problem", note: "path not found" } },
       ],
     },
@@ -123,8 +123,8 @@ async function sidebarAfterRead(results: Record<string, FactsResult>, host = tes
     kind: "ok",
     settings: DEFAULT_SETTINGS,
     projects: [
-      { name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } },
-      { name: name("other"), repo: { kind: "github", repo: "me/other" as RepoSlug } },
+      { name: name("honk"), repo: { kind: "github", path: "/code/honk", repo: "me/honk" as RepoSlug } },
+      { name: name("other"), repo: { kind: "github", path: "/code/other", repo: "me/other" as RepoSlug } },
     ],
   });
   await remex.refreshFacts();
@@ -181,7 +181,7 @@ test("a read that throws shows like a failed read", async () => {
   host.readFacts = async () => {
     throw new Error("parse bug");
   };
-  const remex = await Remex.start(host, { kind: "ok", projects: [{ name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } }], settings: DEFAULT_SETTINGS });
+  const remex = await Remex.start(host, { kind: "ok", projects: [{ name: name("honk"), repo: { kind: "github", path: "/code/honk", repo: "me/honk" as RepoSlug } }], settings: DEFAULT_SETTINGS });
   await remex.refreshFacts();
   expect(remex.snapshot().facts.get(name("honk"))).toEqual({ kind: "failed", error: "Error: parse bug" });
 });
@@ -313,7 +313,7 @@ test("today's conversation so far shows on start", async () => {
 const HONK: Startup = {
   kind: "ok",
   settings: DEFAULT_SETTINGS,
-  projects: [{ name: name("honk"), repo: { kind: "problem", note: "no GitHub origin" } }],
+  projects: [{ name: name("honk"), repo: { kind: "local", path: "/code/honk" } }],
 };
 
 test("a pomodoro counts down in the status bar, and its minutes show in the sidebar", async () => {

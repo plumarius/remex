@@ -10,12 +10,12 @@ import type { Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 import { Remex } from "./remex.ts";
 import type { Day } from "../shared/day.ts";
-import { TEST_NOW, testHost } from "./testHost.ts";
+import { QUIET, TEST_NOW, testHost } from "./testHost.ts";
 
 const ONE_PROJECT: Startup = {
   kind: "ok",
   settings: DEFAULT_SETTINGS,
-  projects: [{ name: "honk" as ProjectName, repo: { kind: "github", repo: "me/honk" as RepoSlug } }],
+  projects: [{ name: "honk" as ProjectName, repo: { kind: "github", path: "/code/honk", repo: "me/honk" as RepoSlug } }],
 };
 const OPEN: Record<string, DayStatus> = { "2026-12-09": "open" };
 
@@ -155,6 +155,56 @@ test("a red main and open pull requests reach the coach; each refresh reads them
   await Bun.sleep(0);
   expect(host.messages[1]?.facts).toBe(
     'current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days\n  main: "ci" failed today at 08:30\n  pull requests: could not read (HTTP 502)',
+  );
+});
+
+test("work not committed or pushed reaches the coach, for a clone with no GitHub origin too; a local read that throws fails alone", async () => {
+  const host = testHost({ "me/honk": { ok: false, error: "no network" } });
+  host.attention["me/honk"] = { ...QUIET.github, pulls: { ok: true, value: { mine: [], others: 1, unread: 0 } } };
+  host.local["/code/honk"] = {
+    ok: true,
+    value: [{ path: "../honk-csv", branch: "csv", uncommitted: true, unpushed: 2, newest: new Date(2026, 11, 8, 9, 0) }],
+  };
+  host.local["/code/solo"] = {
+    ok: true,
+    value: [{ path: "~/code/solo", branch: "main", uncommitted: false, unpushed: 1, newest: new Date(2026, 11, 9, 9, 0) }],
+  };
+  const remex = await Remex.start(host, {
+    kind: "ok",
+    settings: DEFAULT_SETTINGS,
+    projects: [
+      { name: "honk" as ProjectName, repo: { kind: "github", path: "/code/honk", repo: "me/honk" as RepoSlug } },
+      { name: "solo" as ProjectName, repo: { kind: "local", path: "/code/solo" } },
+    ],
+  });
+  await remex.open();
+  expect(host.messages[0]?.facts).toBe(
+    [
+      "current project: honk",
+      "honk | cannot read GitHub | no pomodoro in 90 days",
+      "  1 pull request by others is open",
+      "  ../honk-csv (csv): changes not committed | 2 commits not pushed | last change yesterday",
+      "solo | no facts: no GitHub origin | no pomodoro in 90 days",
+      "  ~/code/solo (main): 1 commit not pushed | last change today",
+    ].join("\n"),
+  );
+
+  // The old value is not kept, and the GitHub lines stay.
+  host.readLocalWork = async () => {
+    throw new Error("git is gone");
+  };
+  await remex.refreshFacts();
+  remex.submit("hi");
+  await Bun.sleep(0);
+  expect(host.messages[1]?.facts).toBe(
+    [
+      "current project: honk",
+      "honk | cannot read GitHub | no pomodoro in 90 days",
+      "  1 pull request by others is open",
+      "  local changes: could not read",
+      "solo | no facts: no GitHub origin | no pomodoro in 90 days",
+      "  local changes: could not read",
+    ].join("\n"),
   );
 });
 
@@ -739,8 +789,8 @@ const TWO: Startup = {
   kind: "ok",
   settings: DEFAULT_SETTINGS,
   projects: [
-    { name: "honk" as ProjectName, repo: { kind: "github", repo: "me/honk" as RepoSlug } },
-    { name: "remex" as ProjectName, repo: { kind: "github", repo: "me/remex" as RepoSlug } },
+    { name: "honk" as ProjectName, repo: { kind: "github", path: "/code/honk", repo: "me/honk" as RepoSlug } },
+    { name: "remex" as ProjectName, repo: { kind: "github", path: "/code/remex", repo: "me/remex" as RepoSlug } },
   ],
 };
 

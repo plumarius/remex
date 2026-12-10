@@ -3,16 +3,24 @@
 // that fails is never covered by an older value: an old red or green would
 // mislead. Each goes on a line under its project's line in the facts block.
 //
-// The decisions are pure functions of plain values (failedWorkflows). The
-// reads are in github.ts; remex.ts puts the parts together.
+// The decisions are pure functions of plain values (failedWorkflows,
+// localWorktree). The reads are in github.ts and localWork.ts; remex.ts puts
+// the parts together.
 
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
 /** One read: its value, or why it failed. */
 export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** What needs attention in one project. */
+/** What needs attention in one project whose path is a git clone. */
 export interface Attention {
+  /** Null for a clone with no GitHub origin. */
+  github: GitHubAttention | null;
+  local: Read<LocalWork>;
+}
+
+/** What needs attention on GitHub. */
+export interface GitHubAttention {
   ci: Read<MainCi>;
   pulls: Read<OpenPulls>;
 }
@@ -87,6 +95,45 @@ export interface Pull {
   draft: boolean;
   checks: Checks;
   conflicts: boolean;
+}
+
+/** The worktrees of a clone that hold work on this computer only: the main checkout first, then by path. */
+export type LocalWork = LocalWorktree[];
+
+/** A worktree with changes not committed, commits not pushed, or both. */
+export interface LocalWorktree {
+  /** As the coach sees it, such as "~/code/honk" or "../honk-csv" (see shownPath). */
+  path: string;
+  /** The branch checked out, named by the developer, or null for a detached HEAD. */
+  branch: string | null;
+  uncommitted: boolean;
+  /** Commits on no remote branch. */
+  unpushed: number;
+  /** The time of the newest changed file, or of the newest commit not pushed. */
+  newest: Date;
+}
+
+/** What git says about one worktree. */
+export interface WorktreeState {
+  path: string;
+  branch: string | null;
+  /** The times of the changed files. */
+  changed: Date[];
+  /** The times of the commits not pushed. */
+  unpushed: Date[];
+}
+
+/** The worktree as the coach sees it, or null when all of its work is committed and pushed. */
+export function localWorktree({ path, branch, changed, unpushed }: WorktreeState): LocalWorktree | null {
+  const times = [...changed, ...unpushed];
+  if (times.length === 0) return null;
+  return {
+    path,
+    branch,
+    uncommitted: changed.length > 0,
+    unpushed: unpushed.length,
+    newest: new Date(Math.max(...times.map((time) => time.getTime()))),
+  };
 }
 
 /**

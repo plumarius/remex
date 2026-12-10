@@ -11,10 +11,22 @@ export function sameRepo(name: string, repo: RepoSlug): boolean {
   return name.toLowerCase() === repo.toLowerCase();
 }
 
-/** A project's GitHub repo, or the short note the sidebar shows when remex cannot find it. */
-export type ProjectRepo = { kind: "github"; repo: RepoSlug } | { kind: "problem"; note: RepoProblem };
+/**
+ * A project's GitHub repo. `path` is the top of the git clone, so a clone
+ * with no GitHub origin is still read with git. A path that is not a clone
+ * gets the short note the sidebar shows.
+ */
+export type ProjectRepo =
+  | { kind: "github"; path: string; repo: RepoSlug }
+  | { kind: "local"; path: string }
+  | { kind: "problem"; note: RepoProblem };
 
-type RepoProblem = "path not found" | "not a folder" | "cannot read path" | "not a git clone" | "no GitHub origin";
+type RepoProblem = "path not found" | "not a folder" | "cannot read path" | "not a git clone";
+
+/** The short note for a project with no GitHub repo, such as "no GitHub origin". */
+export function repoNote(repo: Exclude<ProjectRepo, { kind: "github" }>): string {
+  return repo.kind === "local" ? "no GitHub origin" : repo.note;
+}
 
 /**
  * The repo of a GitHub remote URL, or null for any other host:
@@ -31,7 +43,7 @@ export function parseGitHubRemote(url: string): RepoSlug | null {
 }
 
 /** Runs git with `args` in `cwd`. A git that cannot start counts as a failed run. */
-async function git(args: string[], cwd: string): Promise<{ ok: true; stdout: string } | { ok: false }> {
+export async function git(args: string[], cwd: string): Promise<{ ok: true; stdout: string } | { ok: false }> {
   try {
     const proc = Bun.spawn(["git", ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     const stdout = await new Response(proc.stdout).text();
@@ -62,5 +74,5 @@ export async function findRepo(path: string): Promise<ProjectRepo> {
 
   const origin = await git(["remote", "get-url", "origin"], path);
   const repo = origin.ok ? parseGitHubRemote(origin.stdout) : null;
-  return repo ? { kind: "github", repo } : { kind: "problem", note: "no GitHub origin" };
+  return repo ? { kind: "github", path, repo } : { kind: "local", path };
 }

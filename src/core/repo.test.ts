@@ -26,7 +26,7 @@ async function scratch(): Promise<string> {
 test("a clone with a GitHub origin gives its repo", async () => {
   const dir = await scratch();
   await $`git init -q ${dir} && git -C ${dir} remote add origin git@github.com:someone/thing.git`;
-  expect(await findRepo(dir)).toEqual({ kind: "github", repo: "someone/thing" } as never);
+  expect(await findRepo(dir)).toEqual({ kind: "github", path: dir, repo: "someone/thing" } as never);
 });
 
 test("each problem gives its note", async () => {
@@ -35,10 +35,10 @@ test("each problem gives its note", async () => {
   expect(await findRepo(dir)).toEqual({ kind: "problem", note: "not a git clone" });
 
   await $`git init -q ${dir}`;
-  expect(await findRepo(dir)).toEqual({ kind: "problem", note: "no GitHub origin" });
+  expect(await findRepo(dir)).toEqual({ kind: "local", path: dir });
 
   await $`git -C ${dir} remote add origin https://gitlab.com/someone/thing.git`;
-  expect(await findRepo(dir)).toEqual({ kind: "problem", note: "no GitHub origin" });
+  expect(await findRepo(dir)).toEqual({ kind: "local", path: dir });
 });
 
 test("a file is not a folder", async () => {

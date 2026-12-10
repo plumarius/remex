@@ -5,11 +5,12 @@
 
 import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
-import type { Attention, MainCi, OpenPulls, Read } from "./attention.ts";
+import type { Attention, LocalWork, MainCi, OpenPulls, Read } from "./attention.ts";
 import { ageLine, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
+import { repoNote } from "./repo.ts";
 
 /** One turn of the coach. */
 export type Message =
@@ -66,6 +67,7 @@ export interface Destination {
  *     PR #25 "chore: release 0.4.0" | opened 3 days ago | checks pass
  *     PR #33 "feat: export as CSV" | opened today | draft | checks fail | conflicts
  *     2 pull requests by others are open
+ *     ../honk-csv (csv): changes not committed | 2 commits not pushed | last change yesterday
  *   other | no milestone | last commit: 14 days ago | no pomodoro in 90 days
  *
  * `focus` is null when the pomodoro record could not be read.
@@ -96,8 +98,23 @@ export function factsBlock({
 }
 
 /** The lines under a project's line, one for each thing that needs attention, such as 'main: "ci" failed today at 14:05'. */
-function attentionLines({ ci, pulls }: Attention, today: Day): string[] {
-  return [ciLine(ci, today), ...pullLines(pulls, today)].filter((line) => line !== null);
+function attentionLines({ github, local }: Attention, today: Day): string[] {
+  const lines = github === null ? [] : [ciLine(github.ci, today), ...pullLines(github.pulls, today)].filter((line) => line !== null);
+  return [...lines, ...localLines(local, today)];
+}
+
+/**
+ * "../honk-csv (csv): changes not committed | 2 commits not pushed | last change yesterday"
+ * for each worktree with work only this computer has. The path and the branch
+ * name come from the developer's own clone, though a branch made by
+ * `gh pr checkout` has the name its author chose on GitHub. No file name is shown.
+ */
+function localLines(local: Read<LocalWork>, today: Day): string[] {
+  if (!local.ok) return [couldNotRead("local changes", local.error)];
+  return local.value.map(({ path, branch, uncommitted, unpushed, newest }) => {
+    const parts = [uncommitted && "changes not committed", unpushed > 0 && `${plural(unpushed, "commit")} not pushed`, `last change ${ageLine(newest, today)}`];
+    return `${path} (${branch ?? "detached HEAD"}): ${parts.filter((part) => part !== false).join(" | ")}`;
+  });
 }
 
 /** The most pull requests the coach sees by title, per project. */
@@ -186,7 +203,7 @@ function focusFacts(read: ReadonlyMap<ProjectName, RecentFocus> | null, project:
 }
 
 function projectFacts({ repo }: ProjectView, state: FactsState | undefined, today: Day): string[] {
-  if (repo.kind === "problem") return [`no facts: ${repo.note}`];
+  if (repo.kind !== "github") return [`no facts: ${repoNote(repo)}`];
   if (state === undefined || state.kind === "reading") return ["facts not read yet"];
   if (state.kind === "failed") return ["cannot read GitHub"];
   const { milestone, lastChange } = state.facts;

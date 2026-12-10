@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
 import { type Destination, factsBlock, issuesList, promptFor } from "./coachMessages.ts";
 import type { ProjectName } from "./config.ts";
-import type { Attention, MainCi, OpenPulls, Read } from "./attention.ts";
+import type { Attention, LocalWork, MainCi, OpenPulls, Read } from "./attention.ts";
 import { QUIET } from "./testHost.ts";
 import type { FactsState } from "./facts.ts";
 import type { ProjectView } from "./projects.ts";
@@ -12,7 +12,7 @@ const TODAY = "2026-12-09" as Day;
 const NO_FILE: Destination = { project: "honk" as ProjectName, exists: false };
 const AT = new Date(2026, 11, 9, 10, 40);
 const name = (text: string) => text as ProjectName;
-const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", repo: `me/${text}` as RepoSlug } });
+const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", path: `/code/${text}`, repo: `me/${text}` as RepoSlug } });
 
 const known = (facts: Extract<FactsState, { kind: "known" }>["facts"], stale: string | null = null): FactsState => ({
   kind: "known",
@@ -49,7 +49,7 @@ test("the facts block has one line per project, with a milestone and without", (
 });
 
 test("a workflow that failed on the default branch gets a line under its project", () => {
-  const ci = (read: Read<MainCi>): Attention => ({ ...QUIET, ci: read });
+  const ci = (read: Read<MainCi>): Attention => ({ ...QUIET, github: { ...QUIET.github, ci: read } });
   const projects = ["red", "green", "unread", "down", "waiting"].map(github);
   const block = factsBlock({
     attention: new Map([
@@ -91,7 +91,7 @@ test("a workflow that failed on the default branch gets a line under its project
 });
 
 test("open pull requests get lines under their project", () => {
-  const pulls = (read: Read<OpenPulls>): Attention => ({ ...QUIET, pulls: read });
+  const pulls = (read: Read<OpenPulls>): Attention => ({ ...QUIET, github: { ...QUIET.github, pulls: read } });
   const pull = { number: 25, title: "chore: release 0.4.0", opened: new Date(2026, 11, 6, 10, 0), draft: false, checks: "pass", conflicts: false } as const;
   const block = factsBlock({
     attention: new Map([
@@ -142,10 +142,55 @@ test("open pull requests get lines under their project", () => {
   );
 });
 
+test("worktrees with work only on this computer get lines under their project, after the GitHub lines", () => {
+  const local = (read: Read<LocalWork>): Attention => ({ ...QUIET, local: read });
+  const block = factsBlock({
+    attention: new Map([
+      [
+        name("honk"),
+        {
+          github: { ...QUIET.github, pulls: { ok: true, value: { mine: [], others: 1, unread: 0 } } },
+          local: {
+            ok: true,
+            value: [
+              { path: "~/code/honk", branch: "main", uncommitted: false, unpushed: 1, newest: new Date(2026, 11, 8, 18, 0) },
+              { path: "../honk-csv", branch: "csv", uncommitted: true, unpushed: 2, newest: new Date(2026, 11, 9, 9, 0) },
+              { path: "~/elsewhere/try", branch: null, uncommitted: true, unpushed: 0, newest: new Date(2026, 11, 1, 9, 0) },
+            ],
+          },
+        },
+      ],
+      [name("quiet"), QUIET],
+      [name("broken"), local({ ok: false, error: "Error: 'git worktree list --porcelain -z' failed in '/code/broken'" })],
+      // A clone with no GitHub origin has only the local part.
+      [name("solo"), { github: null, local: { ok: true, value: [{ path: "~/code/solo", branch: "main", uncommitted: true, unpushed: 0, newest: new Date(2026, 11, 7, 9, 0) }] } }],
+    ]),
+    projects: [github("honk"), github("quiet"), github("broken"), { name: name("solo"), repo: { kind: "local", path: "/code/solo" } }],
+    facts: new Map(),
+    focus: null,
+    today: TODAY,
+    current: null,
+  });
+  expect(block).toBe(
+    [
+      "honk | facts not read yet | pomodoros: could not read",
+      "  1 pull request by others is open",
+      "  ~/code/honk (main): 1 commit not pushed | last change yesterday",
+      "  ../honk-csv (csv): changes not committed | 2 commits not pushed | last change today",
+      "  ~/elsewhere/try (detached HEAD): changes not committed | last change 8 days ago",
+      "quiet | facts not read yet | pomodoros: could not read",
+      "broken | facts not read yet | pomodoros: could not read",
+      "  local changes: could not read",
+      "solo | no facts: no GitHub origin | pomodoros: could not read",
+      "  ~/code/solo (main): changes not committed | last change 2 days ago",
+    ].join("\n"),
+  );
+});
+
 test("the facts block says when facts could not be read, with no numbers", () => {
   const block = factsBlock({
     attention: new Map(),
-    projects: [github("failed"), github("waiting"), github("stale"), { name: name("local"), repo: { kind: "problem", note: "no GitHub origin" } }],
+    projects: [github("failed"), github("waiting"), github("stale"), { name: name("local"), repo: { kind: "local", path: "/code/local" } }],
     facts: new Map<ProjectName, FactsState>([
       [name("failed"), { kind: "failed", error: "no network" }],
       [name("stale"), known({ milestone: null, lastChange: null }, "no network")],

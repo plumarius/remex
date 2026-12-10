@@ -10,6 +10,7 @@ import { Coach } from "./core/coach.ts";
 import { systemPrompt } from "./core/coachPrompt.ts";
 import { remexDir } from "./core/config.ts";
 import { readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./core/github.ts";
+import { readLocalWork } from "./core/localWork.ts";
 import { PomodoroStore } from "./core/pomodoroStore.ts";
 import { InputHistoryStore } from "./core/inputHistory.ts";
 import { CurrentProjectStore } from "./core/currentProject.ts";
@@ -55,6 +56,7 @@ const remex = await Remex.start(
     readMainCi: (repo) => readMainCi(gh, repo),
     readPulls: (repo) => readPulls(gh, repo),
     readMilestoneIssues: (repo, milestone) => readMilestoneIssues(gh, repo, milestone),
+    readLocalWork: (clone) => readLocalWork(clone, home),
     readDayWork: (repo, range) => readDayWork(gh, repo, range),
     coach,
     pomodoros: new PomodoroStore(dir),

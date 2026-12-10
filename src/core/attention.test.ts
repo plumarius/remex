@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { failedWorkflows, type Run } from "./attention.ts";
+import { failedWorkflows, localWorktree, type Run } from "./attention.ts";
 import type { RepoSlug } from "./repo.ts";
 
 const repo = "me/honk" as RepoSlug;
@@ -50,4 +50,15 @@ test("runs from a fork or a pull request do not count", () => {
   expect(failedWorkflows([{ name: "ci", runs: [...fromOthers, run()] }], repo)).toEqual([]);
   // GitHub's repo names ignore case.
   expect(failedWorkflows([{ name: "ci", runs: [run({ conclusion: "failure", headRepo: "Me/Honk" })] }], repo)).toHaveLength(1);
+});
+
+test("a worktree needs attention for changes not committed, commits not pushed, or both, as of the newest", () => {
+  const base = { path: "~/code/honk", branch: "main" };
+  const early = new Date(2026, 11, 7, 9, 0);
+  const late = new Date(2026, 11, 9, 9, 0);
+  expect(localWorktree({ ...base, changed: [], unpushed: [] })).toBeNull();
+  expect(localWorktree({ ...base, changed: [early, late], unpushed: [] })).toEqual({ ...base, uncommitted: true, unpushed: 0, newest: late });
+  expect(localWorktree({ ...base, changed: [], unpushed: [late, early] })).toEqual({ ...base, uncommitted: false, unpushed: 2, newest: late });
+  expect(localWorktree({ ...base, changed: [early], unpushed: [late] })).toEqual({ ...base, uncommitted: true, unpushed: 1, newest: late });
+  expect(localWorktree({ ...base, changed: [late], unpushed: [early] })?.newest).toEqual(late);
 });

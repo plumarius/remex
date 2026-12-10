@@ -9,7 +9,7 @@ import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type PomodoroSettings, type ProjectName } from "./config.ts";
-import { type Attention, type MainCi, type OpenPulls, type Read, settled } from "./attention.ts";
+import { type Attention, type GitHubAttention, type LocalWork, type MainCi, type OpenPulls, type Read, settled } from "./attention.ts";
 import { type FactsResult, type FactsState, type MilestoneIssues, nextFactsState } from "./facts.ts";
 import {
   catchUp,
@@ -29,7 +29,7 @@ import { type CurrentProjectStore, otherProjectNamedFirst, startingProject } fro
 import { type InputHistoryStore, remember } from "./inputHistory.ts";
 import { notificationFor, type SendNotification } from "./notify.ts";
 import { type ProjectView, settingsOf, type Startup } from "./projects.ts";
-import type { RepoSlug } from "./repo.ts";
+import { type RepoSlug, repoNote } from "./repo.ts";
 
 /** One line of the chat. Each kind has its own label on screen, so color is never the only sign. */
 export type ChatLine =
@@ -49,7 +49,7 @@ export interface RemexState {
   readonly projects: readonly ProjectView[];
   /** The GitHub facts of each project that has a GitHub repo. A project not in it is still being read. */
   readonly facts: ReadonlyMap<ProjectName, FactsState>;
-  /** What needs attention in each project that has a GitHub repo, from the last read. Only the coach sees it. */
+  /** What needs attention in each project whose path is a git clone, from the last read. Only the coach sees it. */
   readonly attention: ReadonlyMap<ProjectName, Attention>;
   /**
    * The open issues of each project's current milestone, from the last read,
@@ -119,6 +119,8 @@ export interface Host {
   readPulls(repo: RepoSlug): Promise<Read<OpenPulls>>;
   /** Reads the open issues of one repo's milestone with the number `milestone`. */
   readMilestoneIssues(repo: RepoSlug, milestone: number): Promise<Read<MilestoneIssues>>;
+  /** Reads the changes not committed and the commits not pushed in the git clone at `clone`, a path. */
+  readLocalWork(clone: string): Promise<Read<LocalWork>>;
   /** Reads what happened in one repo from `from` to `to`, against the milestone with that number. */
   readDayWork(repo: RepoSlug, range: { milestone: number | null; from: Date; to: Date }): Promise<DayWorkResult>;
   coach: Pick<
@@ -254,31 +256,40 @@ export class Remex {
   }
 
   /**
-   * Reads the facts of every project with a GitHub repo, all at the same time.
-   * It never rejects: a failed read becomes a value on screen.
+   * Reads the facts of every project with a GitHub repo, and the local work
+   * of every git clone, all at the same time. It never rejects: a failed read becomes a value on screen.
    */
   async refreshFacts(): Promise<void> {
     await Promise.all(this.#state.projects.map((project) => this.#refreshProject(project)));
   }
 
   async #refreshProject({ name, repo }: ProjectView): Promise<void> {
-    if (repo.kind !== "github") return;
-    // A read that throws, such as a bug in parsing, shows on screen like a failed read.
+    if (repo.kind === "problem") return;
     // Each part of what needs attention is its own read, and fails on its own.
-    const reading = this.#host.readFacts(repo.repo).catch((err): FactsResult => ({ ok: false, error: String(err) }));
-    const [read, ci, pulls, list] = await Promise.all([
-      reading,
-      settled(this.#host.readMainCi(repo.repo)),
-      settled(this.#host.readPulls(repo.repo)),
-      this.#readIssues(repo.repo, reading),
+    const [github, local] = await Promise.all([
+      repo.kind === "github" ? this.#readGitHub(repo.repo) : null,
+      settled(this.#host.readLocalWork(repo.path)),
     ]);
-    const needs: Attention = { ci, pulls };
     const now = this.#host.clock.now();
     const facts = new Map(this.#state.facts);
-    facts.set(name, nextFactsState(this.#state.facts.get(name) ?? { kind: "reading" }, read, now));
-    const attention = new Map(this.#state.attention).set(name, needs);
-    const issues = new Map(this.#state.issues).set(name, list);
+    if (github !== null) facts.set(name, nextFactsState(this.#state.facts.get(name) ?? { kind: "reading" }, github.read, now));
+    const attention = new Map(this.#state.attention).set(name, { github: github?.needs ?? null, local });
+    const issues = new Map(this.#state.issues);
+    if (github !== null) issues.set(name, github.list);
     this.#set({ facts, attention, issues, today: dayOf(now) });
+  }
+
+  /** One repo's facts, what needs attention on GitHub, and the open issues of its milestone. */
+  async #readGitHub(slug: RepoSlug): Promise<{ read: FactsResult; needs: GitHubAttention; list: Read<MilestoneIssues | null> }> {
+    // A read that throws, such as a bug in parsing, shows on screen like a failed read.
+    const reading = this.#host.readFacts(slug).catch((err): FactsResult => ({ ok: false, error: String(err) }));
+    const [read, ci, pulls, list] = await Promise.all([
+      reading,
+      settled(this.#host.readMainCi(slug)),
+      settled(this.#host.readPulls(slug)),
+      this.#readIssues(slug, reading),
+    ]);
+    return { read, needs: { ci, pulls }, list };
   }
 
   /**
@@ -449,7 +460,7 @@ export class Remex {
   async #readDayGithub(from: Date, to: Date): Promise<Map<ProjectName, ProjectDay>> {
     const days = await Promise.all(
       this.#state.projects.map(async ({ name, repo }): Promise<[ProjectName, ProjectDay]> => {
-        if (repo.kind === "problem") return [name, { kind: "no repo", note: repo.note }];
+        if (repo.kind !== "github") return [name, { kind: "no repo", note: repoNote(repo) }];
         // The current milestone is the one of the last facts read.
         const facts = this.#state.facts.get(name);
         const current = facts?.kind === "known" ? facts.facts.milestone : undefined;
