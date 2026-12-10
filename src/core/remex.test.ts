@@ -3,6 +3,7 @@ import type { TranscriptEntry, TurnResult } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import { DEFAULT_SETTINGS, type ProjectName } from "./config.ts";
 import type { Read } from "./attention.ts";
+import type { DayWorkResult } from "./github.ts";
 import type { DayStatus } from "./files.ts";
 import type { FactsResult, MilestoneIssues } from "./facts.ts";
 import type { PomodoroEntry } from "./pomodoro.ts";
@@ -569,10 +570,16 @@ test("work and its break that end in one tick send one banner, the newest", asyn
 
 // /close.
 
+/** A day with three pull requests merged, one of them for the milestone. */
+const THREE_MERGED: DayWorkResult = {
+  ok: true,
+  work: { prs: [{ number: 7, inMilestone: true }, { number: 8, inMilestone: false }, { number: 9, inMilestone: false }], notListed: 0, issuesClosed: 1 },
+};
+
 test("/close reads the day's pomodoros, GitHub and plan, and the coach closes the day", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
   host.pomodoroEntries = [{ project: "honk" as ProjectName, intention: "login", start: at(0).toISOString(), minutes: 25, cut: false }];
-  host.dayWork["me/honk"] = { ok: true, work: { merged: 3, inMilestone: 1, issuesClosed: 1 } };
+  host.dayWork["me/honk"] = THREE_MERGED;
   host.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## Plan\nFinish the login.\n";
   host.now = new Date(2026, 11, 9, 18, 0);
   remex.submit("/close");
@@ -583,7 +590,7 @@ test("/close reads the day's pomodoros, GitHub and plan, and the coach closes th
   expect(close?.kind).toBe("close");
   if (close?.kind !== "close") return;
   expect(close.closed).toBe(false);
-  expect(close.dayFacts).toContain("honk | focused 25m in 1 pomodoro | 3 pull requests merged | milestone not known");
+  expect(close.dayFacts).toContain("honk | focused 25m in 1 pomodoro | 3 pull requests merged: PR #7, PR #8, PR #9 | milestone not known");
   expect(close.dayFacts).toContain("The plan of the morning:\nFinish the login.");
   // The whole remex day, from 04:00 to 04:00.
   expect(host.dayWorkCalls).toEqual([
@@ -600,7 +607,7 @@ test("/close uses the current milestone of the facts", async () => {
     },
   });
   host.statuses = { ...OPEN };
-  host.dayWork["me/honk"] = { ok: true, work: { merged: 3, inMilestone: 1, issuesClosed: 1 } };
+  host.dayWork["me/honk"] = THREE_MERGED;
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.refreshFacts();
   remex.submit("/close");
@@ -608,7 +615,7 @@ test("/close uses the current milestone of the facts", async () => {
   await settle();
   expect(host.dayWorkCalls[0]?.milestone).toBe(5);
   const close = host.messages.at(-1);
-  expect(close?.kind === "close" && close.dayFacts).toContain('3 pull requests merged: 1 for milestone "Hosted honk", 2 not');
+  expect(close?.kind === "close" && close.dayFacts).toContain('3 pull requests merged: 1 (PR #7) for milestone "Hosted honk", 2 (PR #8, PR #9) not');
 });
 
 test("a second /close on the same day says the record is saved", async () => {
