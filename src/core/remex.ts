@@ -324,7 +324,7 @@ export class Remex {
       if (isNew) {
         const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };
         const leftOpen = await this.#leftOpen(day);
-        const issues = issuesList(current, this.#state.issues.get(current));
+        const issues = this.#issuesNow();
         const result = await this.#coachTurn({
           kind: "opening",
           at,
@@ -356,14 +356,13 @@ export class Remex {
     const talk = (async () => {
       await this.#greet();
       const facts = await this.#factsBlock(dayOf(at));
-      const { current } = this.#state;
-      const list = current === null ? null : issuesList(current, this.#state.issues.get(current));
+      const list = this.#issuesNow();
       const issues = list === this.#issuesHeard ? null : list;
       // Marked at once, so a line typed during this turn does not send it again.
       if (issues !== null) this.#issuesHeard = issues;
       const result = await this.#coachTurn({ kind: "you", text, at, facts, issues });
       // A list the coach did not get goes with the next message.
-      if (!result.ok && issues !== null && this.#issuesHeard === issues) this.#issuesHeard = null;
+      if (!result.ok && this.#issuesHeard === issues) this.#issuesHeard = null;
     })();
     // Counted at once, though its turn starts after the greeting: a /close
     // typed right after it must wait for it.
@@ -462,6 +461,12 @@ export class Remex {
       }),
     );
     return new Map(days);
+  }
+
+  /** The current project's list of open issues for the coach, from the last read. */
+  #issuesNow(): string | null {
+    const { current, issues } = this.#state;
+    return current === null ? null : issuesList(current, issues.get(current));
   }
 
   /**

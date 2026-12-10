@@ -67,6 +67,12 @@ function graphql(gh: Gh, query: string, variables: Record<string, string | numbe
   return parsed(gh(["api", "graphql", "-f", `query=${query}`, ...args]), "'gh api graphql'");
 }
 
+/** The GraphQL variables of a repo: "me/honk" is { owner: "me", name: "honk" }. */
+function ownerAndName(repo: RepoSlug): { owner: string; name: string } {
+  const [owner = "", name = ""] = repo.split("/");
+  return { owner, name };
+}
+
 async function parsed(call: ReturnType<Gh>, what: string): Promise<Answer> {
   const result = await call;
   if (!result.ok) return result;
@@ -190,8 +196,7 @@ const PULLS_QUERY = `query($owner: String!, $name: String!) {
 
 /** The open pull requests of `repo`. */
 export async function readPulls(gh: Gh, repo: RepoSlug): Promise<Read<OpenPulls>> {
-  const [owner = "", name = ""] = repo.split("/");
-  const answer = await graphql(gh, PULLS_QUERY, { owner, name });
+  const answer = await graphql(gh, PULLS_QUERY, ownerAndName(repo));
   if (!answer.ok) return answer;
   const pulls = parsePulls(answer.data);
   if (pulls === null) return { ok: false, error: `unexpected pull requests from GitHub for '${repo}'` };
@@ -271,8 +276,7 @@ const ISSUES_QUERY = `query($owner: String!, $name: String!, $milestone: Int!) {
 
 /** The open issues of the milestone of `repo` with the number `milestone`. */
 export async function readMilestoneIssues(gh: Gh, repo: RepoSlug, milestone: number): Promise<Read<MilestoneIssues>> {
-  const [owner = "", name = ""] = repo.split("/");
-  const answer = await graphql(gh, ISSUES_QUERY, { owner, name, milestone });
+  const answer = await graphql(gh, ISSUES_QUERY, { ...ownerAndName(repo), milestone });
   if (!answer.ok) return answer;
   const issues = parseIssues(answer.data);
   if (issues === null) return { ok: false, error: `unexpected milestone issues from GitHub for '${repo}'` };

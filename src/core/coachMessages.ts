@@ -223,7 +223,7 @@ export function promptFor(message: Message): string {
   const facts = `Facts from remex:\n${message.facts}`;
   switch (message.kind) {
     case "you":
-      return [facts, ...(message.issues === null ? [] : [message.issues]), `${time} ${message.text}`].join("\n\n");
+      return [facts, ...issuesPart(message.issues), `${time} ${message.text}`].join("\n\n");
     case "opening": {
       const day = dayOf(message.at);
       const { destination } = message;
@@ -237,7 +237,7 @@ export function promptFor(message: Message): string {
       return [
         `${time} remex started. This is the first start of the day ${day}.`,
         facts,
-        ...(message.issues === null ? [] : [message.issues]),
+        ...issuesPart(message.issues),
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
         "Then say 2 to 4 sentences: one concrete fact about the current project, one line for each other project, and one question: what does the developer want done by the end of today?",
@@ -271,6 +271,11 @@ export function promptFor(message: Message): string {
     default:
       return message satisfies never;
   }
+}
+
+/** The list of open issues as a part of a prompt, right after the facts: none when null. */
+function issuesPart(issues: string | null): string[] {
+  return issues === null ? [] : [issues];
 }
 
 /** The offer to close a day left open, which comes before today's opening. */
