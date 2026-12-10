@@ -2,8 +2,9 @@
 // a read: remex never writes to GitHub.
 
 import type { Day } from "../shared/day.ts";
-import { currentMilestone, type FactsResult, type FailedRun, type MainCi, type Milestone } from "./facts.ts";
-import type { RepoSlug } from "./repo.ts";
+import { type Attention, failedWorkflows, type MainCi, type Read, type Run, type WorkflowRuns } from "./attention.ts";
+import { currentMilestone, type FactsResult, type Milestone } from "./facts.ts";
+import { type RepoSlug, sameRepo } from "./repo.ts";
 
 /** Runs `gh` with `args`. Passed in, so tests never call the real `gh`. */
 export type Gh = (args: string[]) => Promise<{ ok: true; stdout: string } | { ok: false; error: string }>;
@@ -60,12 +61,11 @@ async function api(gh: Gh, path: string): Promise<{ ok: true; data: unknown } | 
   }
 }
 
-/** The facts of `repo`: three reads, run at the same time. CI on main fails on its own. */
+/** The facts of `repo`: two reads, run at the same time. */
 export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
-  const [milestones, commits, ci] = await Promise.all([
+  const [milestones, commits] = await Promise.all([
     api(gh, `repos/${repo}/milestones?state=open&per_page=100`),
     api(gh, `repos/${repo}/commits?per_page=1`),
-    readMainCi(gh, repo),
   ]);
   if (!milestones.ok) return milestones;
   // For a repo with no commits, GitHub answers the commits call with HTTP 409
@@ -76,7 +76,12 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
   const parsed = parseMilestones(milestones.data);
   if (parsed === null) return { ok: false, error: `unexpected milestones from GitHub for '${repo}'` };
   const lastChange = commits.ok ? parseLastChange(commits.data) : null;
-  return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange, ci } };
+  return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange } };
+}
+
+/** What needs attention in `repo`. Each read fails on its own. */
+export async function readAttention(gh: Gh, repo: RepoSlug): Promise<Attention> {
+  return { ci: await readMainCi(gh, repo) };
 }
 
 /**
@@ -85,7 +90,7 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
  * workflows at the same time. A workflow that was removed or disabled is not
  * active, so its old runs do not count.
  */
-async function readMainCi(gh: Gh, repo: RepoSlug): Promise<MainCi> {
+async function readMainCi(gh: Gh, repo: RepoSlug): Promise<Read<MainCi>> {
   const [about, listed] = await Promise.all([api(gh, `repos/${repo}`), api(gh, `repos/${repo}/actions/workflows?per_page=100`)]);
   if (!about.ok) return about;
   if (!listed.ok) return listed;
@@ -94,54 +99,19 @@ async function readMainCi(gh: Gh, repo: RepoSlug): Promise<MainCi> {
   const workflows = parseWorkflows(listed.data);
   if (workflows === null) return { ok: false, error: `unexpected workflows from GitHub for '${repo}'` };
   const answers = await Promise.all(
-    workflows.map((workflow) =>
-      api(gh, `repos/${repo}/actions/workflows/${workflow.id}/runs?branch=${encodeURIComponent(branch)}&per_page=10&exclude_pull_requests=true`),
-    ),
+    workflows.map(async ({ id, name }) => ({
+      name,
+      answer: await api(gh, `repos/${repo}/actions/workflows/${id}/runs?branch=${encodeURIComponent(branch)}&per_page=10&exclude_pull_requests=true`),
+    })),
   );
   const withRuns: WorkflowRuns[] = [];
-  for (const [index, answer] of answers.entries()) {
+  for (const { name, answer } of answers) {
     if (!answer.ok) return answer;
     const runs = parseRuns(answer.data);
     if (runs === null) return { ok: false, error: `unexpected workflow runs from GitHub for '${repo}'` };
-    withRuns.push({ name: workflows[index]?.name ?? "", runs });
+    withRuns.push({ name, runs });
   }
-  return { ok: true, branch, failed: failedWorkflows(withRuns, repo) };
-}
-
-/** A workflow run, as far as remex reads it. */
-export interface Run {
-  status: string;
-  conclusion: string | null;
-  event: string;
-  /** The repo the run's commit comes from, such as "me/honk", or a fork's. */
-  headRepo: string;
-  updatedAt: Date;
-}
-
-/** One workflow and its newest runs on the default branch, newest first. */
-export interface WorkflowRuns {
-  /** The workflow's name, from its file in the repo. */
-  name: string;
-  runs: Run[];
-}
-
-/** The conclusions that count as a failure. A cancelled or skipped run does not. */
-const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
-
-/**
- * The workflows whose newest run failed. A workflow whose newest run is still
- * going adds nothing. Only runs of `repo` itself count: a pull request from a
- * fork can come from a branch named "main" too.
- */
-export function failedWorkflows(workflows: readonly WorkflowRuns[], repo: RepoSlug): FailedRun[] {
-  const failed: FailedRun[] = [];
-  for (const { name, runs } of workflows) {
-    const newest = runs.find((run) => !run.event.startsWith("pull_request") && run.headRepo.toLowerCase() === repo.toLowerCase());
-    if (newest?.status === "completed" && newest.conclusion !== null && FAILED.has(newest.conclusion)) {
-      failed.push({ workflow: name, at: newest.updatedAt });
-    }
-  }
-  return failed;
+  return { ok: true, value: { branch, failed: failedWorkflows(withRuns, repo) } };
 }
 
 /** The active workflows of a GitHub answer, or null when it is not a list of workflows. */
@@ -304,9 +274,8 @@ function parseMerged(data: unknown, repo: RepoSlug, milestone: number | null): {
   if (typeof search?.issueCount !== "number" || !Array.isArray(search.nodes)) return null;
   const has = (node: SearchNode) => milestone !== null && node?.milestone?.number === milestone;
   // A pull request can close an issue in another repo, where the same number
-  // is another milestone. GitHub's repo names ignore case.
-  const ownIssue = (issue: SearchNode) =>
-    String(issue?.repository?.nameWithOwner ?? "").toLowerCase() === repo.toLowerCase() && has(issue);
+  // is another milestone.
+  const ownIssue = (issue: SearchNode) => sameRepo(String(issue?.repository?.nameWithOwner ?? ""), repo) && has(issue);
   const prs = search.nodes as SearchNode[];
   const inMilestone = prs.filter((pr) => has(pr) || (pr?.closingIssuesReferences?.nodes ?? []).some(ownIssue)).length;
   return { merged: search.issueCount, inMilestone };

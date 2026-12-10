@@ -61,7 +61,7 @@ test("the age of the last change counts remex days", () => {
 });
 
 describe("a read of the facts", () => {
-  const facts = { milestone: null, lastChange: null, ci: { ok: true as const, branch: "main", failed: [] } };
+  const facts = { milestone: null, lastChange: null };
   const at = new Date(2026, 11, 9, 10, 40);
   const later = new Date(2026, 11, 9, 10, 50);
 
@@ -75,13 +75,7 @@ describe("a read of the facts", () => {
 
   test("that fails later keeps the last values, marked stale since their read", () => {
     const known = nextFactsState({ kind: "reading" }, { ok: true, facts }, at);
-    expect(nextFactsState(known, { ok: false, error: "no network" }, later)).toEqual({
-      kind: "known",
-      // CI is not kept: an old red or green would mislead.
-      facts: { ...facts, ci: { ok: false, error: "the read of the other facts failed" } },
-      readAt: at,
-      stale: "no network",
-    });
+    expect(nextFactsState(known, { ok: false, error: "no network" }, later)).toEqual({ kind: "known", facts, readAt: at, stale: "no network" });
   });
 
   test("that works again is fresh again", () => {

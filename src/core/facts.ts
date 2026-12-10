@@ -1,7 +1,6 @@
-// The facts about each project, from GitHub: its current milestone, its
-// last change, and CI on its default branch. remex gathers them with code,
-// and no model is involved. The sidebar, the coach's opening and the close
-// of the day all read this shape.
+// The facts about each project, from GitHub: its current milestone and its
+// last change. remex gathers them with code, and no model is involved. The
+// sidebar, the coach's opening and the close of the day all read this shape.
 //
 // The decisions are pure functions of plain values (currentMilestone,
 // dueLine, ...). readFacts does the I/O, through a `gh` that is passed in.
@@ -19,28 +18,12 @@ export interface Milestone {
   closed: number;
 }
 
-/** A workflow whose newest run on the default branch failed. */
-export interface FailedRun {
-  /** The workflow's name, from its file in the repo. */
-  workflow: string;
-  /** When the run ended. */
-  at: Date;
-}
-
-/**
- * CI on the default branch: the workflows whose newest run there failed, or
- * why it could not be read. Its own read: when it fails, the other facts
- * still hold.
- */
-export type MainCi = { ok: true; branch: string; failed: FailedRun[] } | { ok: false; error: string };
-
 /** What remex knows about one project's repo at one moment. */
 export interface Facts {
   /** The open milestone with the nearest due date, or null when there is none. */
   milestone: Milestone | null;
   /** When the newest commit on the default branch was made, or null for an empty repo. */
   lastChange: Date | null;
-  ci: MainCi;
 }
 
 /**
@@ -109,8 +92,7 @@ export type FactsState =
 
 /**
  * The state after one read. A failed read keeps the last values and marks
- * them stale, so the sidebar can say since when. CI is the exception: an old
- * red or green would mislead, so it becomes unknown.
+ * them stale, so the sidebar can say since when.
  */
 export function nextFactsState(
   previous: FactsState,
@@ -118,10 +100,6 @@ export function nextFactsState(
   now: Date,
 ): FactsState {
   if (read.ok) return { kind: "known", facts: read.facts, readAt: now, stale: null };
-  if (previous.kind === "known") {
-    // The read's error may come from another call, so it is not CI's own.
-    const ci: MainCi = { ok: false, error: "the read of the other facts failed" };
-    return { ...previous, facts: { ...previous.facts, ci }, stale: read.error };
-  }
+  if (previous.kind === "known") return { ...previous, stale: read.error };
   return { kind: "failed", error: read.error };
 }

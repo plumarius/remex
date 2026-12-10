@@ -3,7 +3,7 @@ import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { RepoSlug } from "./repo.ts";
-import { failedWorkflows, type Gh, readDayWork, readFacts, type Run, spawnGh } from "./github.ts";
+import { type Gh, readAttention, readDayWork, readFacts, spawnGh } from "./github.ts";
 
 const repo = "me/honk" as RepoSlug;
 
@@ -20,11 +20,42 @@ function fakeGh(answers: Record<string, unknown>): Gh & { calls: string[][] } {
   return Object.assign(gh, { calls });
 }
 
-/** The default branch "main", with one active workflow "ci" whose newest run passed. */
-const MAIN_GREEN = {
+test("the facts hold the current milestone and the last commit", async () => {
+  const gh = fakeGh({
+    "/milestones": [
+      { number: 7, title: "Later", due_on: null, open_issues: 3, closed_issues: 0 },
+      { number: 5, title: "Hosted honk", due_on: "2027-01-08T08:00:00Z", open_issues: 34, closed_issues: 11 },
+    ],
+    "/commits": [{ commit: { committer: { date: "2026-12-09T15:00:00Z" } } }],
+  });
+  expect(await readFacts(gh, repo)).toEqual({
+    ok: true,
+    facts: {
+      milestone: { number: 5, title: "Hosted honk", due: "2027-01-08", open: 34, closed: 11 },
+      lastChange: new Date("2026-12-09T15:00:00Z"),
+    },
+  } as never);
+});
+
+test("remex makes only read-only API calls", async () => {
+  const gh = fakeGh({ "/milestones": [], "/commits": [] });
+  await readFacts(gh, repo);
+  for (const args of gh.calls) {
+    expect(args[0]).toBe("api");
+    expect(args).not.toContain("--method");
+    expect(args).not.toContain("-X");
+  }
+});
+
+test("a repo with no milestone and no commits", async () => {
+  const gh = fakeGh({ "/milestones": [], "/commits": [] });
+  expect(await readFacts(gh, repo)).toEqual({ ok: true, facts: { milestone: null, lastChange: null } });
+});
+
+/** The default branch "main", with one active workflow "ci" and no runs read yet. */
+const MAIN = {
   "repos/me/honk": { default_branch: "main" },
   "/actions/workflows?": { workflows: [{ id: 1, name: "ci", state: "active" }] },
-  "/workflows/1/runs": { workflow_runs: [run()] },
 };
 
 /** One run as the GitHub API gives it: on me/honk, from a push, passed. */
@@ -39,59 +70,8 @@ function run(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** One run as remex keeps it. */
-function parsed(overrides: Partial<Run> = {}): Run {
-  return {
-    status: "completed",
-    conclusion: "success",
-    event: "push",
-    headRepo: "me/honk",
-    updatedAt: new Date("2026-12-09T13:00:00Z"),
-    ...overrides,
-  };
-}
-
-test("the facts hold the current milestone and the last commit", async () => {
-  const gh = fakeGh({
-    "/milestones": [
-      { number: 7, title: "Later", due_on: null, open_issues: 3, closed_issues: 0 },
-      { number: 5, title: "Hosted honk", due_on: "2027-01-08T08:00:00Z", open_issues: 34, closed_issues: 11 },
-    ],
-    "/commits": [{ commit: { committer: { date: "2026-12-09T15:00:00Z" } } }],
-    ...MAIN_GREEN,
-  });
-  expect(await readFacts(gh, repo)).toEqual({
-    ok: true,
-    facts: {
-      milestone: { number: 5, title: "Hosted honk", due: "2027-01-08", open: 34, closed: 11 },
-      lastChange: new Date("2026-12-09T15:00:00Z"),
-      ci: { ok: true, branch: "main", failed: [] },
-    },
-  } as never);
-});
-
-test("remex makes only read-only API calls", async () => {
-  const gh = fakeGh({ "/milestones": [], "/commits": [], ...MAIN_GREEN });
-  await readFacts(gh, repo);
-  for (const args of gh.calls) {
-    expect(args[0]).toBe("api");
-    expect(args).not.toContain("--method");
-    expect(args).not.toContain("-X");
-  }
-});
-
-test("a repo with no milestone and no commits", async () => {
-  const gh = fakeGh({ "/milestones": [], "/commits": [], ...MAIN_GREEN });
-  expect(await readFacts(gh, repo)).toEqual({
-    ok: true,
-    facts: { milestone: null, lastChange: null, ci: { ok: true, branch: "main", failed: [] } },
-  });
-});
-
 test("CI is read on the default branch, whatever its name, for each active workflow", async () => {
   const gh = fakeGh({
-    "/milestones": [],
-    "/commits": [],
     "repos/me/honk": { default_branch: "trunk" },
     "/actions/workflows?": {
       workflows: [
@@ -103,65 +83,26 @@ test("CI is read on the default branch, whatever its name, for each active workf
     "/workflows/1/runs": { workflow_runs: [run({ conclusion: "failure" })] },
     "/workflows/3/runs": { workflow_runs: [run()] },
   });
-  const result = await readFacts(gh, repo);
-  expect(result.ok && result.facts.ci).toEqual({ ok: true, branch: "trunk", failed: [{ workflow: "ci", at: new Date("2026-12-09T13:00:00Z") }] });
+  expect(await readAttention(gh, repo)).toEqual({
+    ci: { ok: true, value: { branch: "trunk", failed: [{ workflow: "ci", at: new Date("2026-12-09T13:00:00Z") }] } },
+  });
   const paths = gh.calls.map((args) => args[1]);
   expect(paths).toContain("repos/me/honk/actions/workflows/1/runs?branch=trunk&per_page=10&exclude_pull_requests=true");
   // A disabled workflow's old runs do not count: they are not read.
   expect(paths.some((path) => path?.includes("/workflows/2/"))).toBe(false);
+  for (const args of gh.calls) {
+    expect(args[0]).toBe("api");
+    expect(args).not.toContain("--method");
+  }
 });
 
-test("a CI read that fails fails on its own: the other facts still hold", async () => {
-  const gh = fakeGh({ "/milestones": [], "/commits": [], "repos/me/honk": { default_branch: "main" }, "/actions/workflows?": { workflows: [{ id: 1, name: "ci", state: "active" }] } });
-  const result = await readFacts(gh, repo);
-  expect(result).toEqual({ ok: true, facts: { milestone: null, lastChange: null, ci: { ok: false, error: "HTTP 404" } } });
+test("a CI read that fails says why", async () => {
+  expect(await readAttention(fakeGh(MAIN), repo)).toEqual({ ci: { ok: false, error: "HTTP 404" } });
 });
 
 test("a run of the wrong shape makes the CI read fail, so an older run cannot stand for it", async () => {
-  const gh = fakeGh({
-    "/milestones": [],
-    "/commits": [],
-    ...MAIN_GREEN,
-    "/workflows/1/runs": { workflow_runs: [{ status: "completed" }, run({ conclusion: "failure" })] },
-  });
-  const result = await readFacts(gh, repo);
-  expect(result.ok && result.facts.ci).toEqual({ ok: false, error: "unexpected workflow runs from GitHub for 'me/honk'" });
-});
-
-test("a workflow failed when its newest run on the branch failed", () => {
-  const at = (hour: number) => new Date(Date.UTC(2026, 11, 9, hour));
-  expect(
-    failedWorkflows(
-      [
-        // Newest first, as GitHub lists them.
-        { name: "ci", runs: [parsed({ conclusion: "failure", updatedAt: at(14) }), parsed({ updatedAt: at(12) })] },
-        { name: "release", runs: [parsed({ updatedAt: at(13) }), parsed({ conclusion: "failure", updatedAt: at(11) })] },
-        { name: "nightly", runs: [parsed({ conclusion: "timed_out", updatedAt: at(10) })] },
-        { name: "docs", runs: [parsed({ conclusion: "cancelled" })] },
-        { name: "new", runs: [] },
-      ],
-      repo,
-    ),
-  ).toEqual([
-    { workflow: "ci", at: at(14) },
-    { workflow: "nightly", at: at(10) },
-  ]);
-});
-
-test("a run still going adds nothing, even after a failure", () => {
-  const runs = [parsed({ status: "in_progress", conclusion: null }), parsed({ conclusion: "failure" })];
-  expect(failedWorkflows([{ name: "ci", runs }], repo)).toEqual([]);
-});
-
-test("runs from a fork or a pull request do not count", () => {
-  const fromOthers = [
-    parsed({ conclusion: "failure", headRepo: "stranger/honk" }),
-    parsed({ conclusion: "failure", event: "pull_request_target" }),
-    parsed({ conclusion: "failure", headRepo: "" }),
-  ];
-  expect(failedWorkflows([{ name: "ci", runs: [...fromOthers, parsed()] }], repo)).toEqual([]);
-  // GitHub's repo names ignore case.
-  expect(failedWorkflows([{ name: "ci", runs: [parsed({ conclusion: "failure", headRepo: "Me/Honk" })] }], repo)).toHaveLength(1);
+  const gh = fakeGh({ ...MAIN, "/workflows/1/runs": { workflow_runs: [{ status: "completed" }, run({ conclusion: "failure" })] } });
+  expect(await readAttention(gh, repo)).toEqual({ ci: { ok: false, error: "unexpected workflow runs from GitHub for 'me/honk'" } });
 });
 
 test("a failed call is a failed read, with gh's message", async () => {
@@ -201,10 +142,10 @@ test("an empty repo has no last change, and its milestone still shows", async ()
       ? { ok: false, error: "gh: Git Repository is empty. (HTTP 409)" }
       : { ok: true, stdout: JSON.stringify([{ number: 1, title: "First", due_on: null, open_issues: 1, closed_issues: 0 }]) };
   const result = await readFacts(gh, repo);
-  expect(result.ok && result.facts).toMatchObject({
+  expect(result.ok && result.facts).toEqual({
     milestone: { number: 1, title: "First", due: null, open: 1, closed: 0 },
     lastChange: null,
-  });
+  } as never);
 });
 
 test("a gh that hangs is stopped, and says so", async () => {

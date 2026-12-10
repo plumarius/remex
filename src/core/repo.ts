@@ -6,6 +6,11 @@ import { stat } from "node:fs/promises";
 /** A GitHub repo as "owner/name", such as "agustingianni/honk". */
 export type RepoSlug = string & { readonly __brand: "RepoSlug" };
 
+/** Whether `name`, such as "Me/Honk" from GitHub, is `repo`. GitHub's repo names ignore case. */
+export function sameRepo(name: string, repo: RepoSlug): boolean {
+  return name.toLowerCase() === repo.toLowerCase();
+}
+
 /** A project's GitHub repo, or the short note the sidebar shows when remex cannot find it. */
 export type ProjectRepo = { kind: "github"; repo: RepoSlug } | { kind: "problem"; note: RepoProblem };
 
