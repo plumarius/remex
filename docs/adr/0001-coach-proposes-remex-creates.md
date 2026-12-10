@@ -4,7 +4,8 @@ Date: 2026-12-10
 
 ## Status
 
-Accepted
+Accepted. ADR 0002 later lets the coach read the project folders too.
+Its writes stay in `REMEX_DIR`, and everything below still holds.
 
 ## Context
 
@@ -76,7 +77,8 @@ The coach proposes, the developer confirms, and remex creates.
 
 ## Consequences
 
-- The coach keeps only Read, Edit and Write. AGENTS.md's rule ("The coach
+- The coach keeps only Read, Edit and Write (ADR 0002 adds reading the
+  project folders, with Glob and Grep). AGENTS.md's rule ("The coach
   reads and writes files in `REMEX_DIR` and has no other tools") still holds.
 - remex owns every write to GitHub, and there are exactly two kinds: create a
   milestone, and create an issue. A new kind of write needs its own decision.

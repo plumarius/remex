@@ -56,12 +56,13 @@ export class Coach {
   }
 
   /**
-   * Sends `message` to the coach, in the session of its day, and streams the
-   * answer to `onText`. The transcript keeps what the user typed, without
+   * Sends `message` to the coach, with remex's `news` (see promptFor), in the
+   * session of its day, and streams the answer to `onText`. The transcript keeps what the user typed, without
    * the facts and the time stamp that go with it.
    */
   turn(input: {
     message: Message;
+    news: readonly string[];
     onText: (text: string) => void;
     onReset: () => void;
     signal: AbortSignal;
@@ -71,9 +72,9 @@ export class Coach {
     return result;
   }
 
-  async #turn({ message, onText, onReset, signal }: Parameters<Coach["turn"]>[0]): Promise<TurnResult> {
+  async #turn({ message, news, onText, onReset, signal }: Parameters<Coach["turn"]>[0]): Promise<TurnResult> {
     const day = dayOf(message.at);
-    const prompt = promptFor(message);
+    const prompt = promptFor(message, news);
     const sessions = await this.#readSessions();
     const known = sessions[day];
     const attempt = (sessionId: string, session: "resume" | "new") =>
