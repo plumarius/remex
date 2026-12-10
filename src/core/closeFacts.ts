@@ -73,20 +73,21 @@ function githubParts(day: ProjectDay | undefined): string[] {
   if (day.kind === "no repo") return [`no GitHub facts: ${day.note}`];
   // The error is gh's own message, such as "HTTP 401": it says what to fix.
   if (!day.work.ok) return [`cannot read GitHub: ${day.work.error}`];
-  const { merged, prs, issuesClosed } = day.work.work;
+  const { prs, notListed, issuesClosed } = day.work.work;
   const milestone = day.milestone;
-  const count = merged === 1 ? "1 pull request merged" : `${merged} pull requests merged`;
-  // The list holds the first MAX_MERGED pull requests only (github.ts).
-  const listed = merged > prs.length ? `${count}, the first ${prs.length} of them` : count;
-  const all = merged === 0 ? "no pull requests merged" : `${listed}: ${numbers(prs)}`;
+  const merged = prs.length + notListed;
+  const count = merged === 0 ? "no pull requests merged" : merged === 1 ? "1 pull request merged" : `${merged} pull requests merged`;
+  // GitHub can leave some out of the list (github.ts, DayWork).
+  const listed = notListed === 0 ? count : `${count}, ${prs.length} of them listed`;
+  const all = prs.length === 0 ? count : `${listed}: ${numbers(prs)}`;
   if (milestone === "none") return [all, "no milestone"];
   if (milestone === "unknown") return [all, "milestone not known"];
   // The title is text from GitHub: JSON quotes it, so it reads as data.
   const title = JSON.stringify(milestone.title);
   const group = (part: readonly MergedPr[]) => (part.length === 0 ? "0" : `${part.length} (${numbers(part)})`);
   const split =
-    merged === 0
-      ? "no pull requests merged"
+    prs.length === 0
+      ? count
       : `${listed}: ${group(prs.filter((pr) => pr.inMilestone))} for milestone ${title}, ${group(prs.filter((pr) => !pr.inMilestone))} not`;
   const issues =
     typeof issuesClosed !== "number"

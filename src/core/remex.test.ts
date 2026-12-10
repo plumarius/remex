@@ -572,7 +572,7 @@ test("work and its break that end in one tick send one banner, the newest", asyn
 test("/close reads the day's pomodoros, GitHub and plan, and the coach closes the day", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
   host.pomodoroEntries = [{ project: "honk" as ProjectName, intention: "login", start: at(0).toISOString(), minutes: 25, cut: false }];
-  host.dayWork["me/honk"] = { ok: true, work: { merged: 3, prs: [{ number: 7, inMilestone: true }, { number: 8, inMilestone: false }, { number: 9, inMilestone: false }], issuesClosed: 1 } };
+  host.dayWork["me/honk"] = { ok: true, work: { prs: [{ number: 7, inMilestone: true }, { number: 8, inMilestone: false }, { number: 9, inMilestone: false }], notListed: 0, issuesClosed: 1 } };
   host.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## Plan\nFinish the login.\n";
   host.now = new Date(2026, 11, 9, 18, 0);
   remex.submit("/close");
@@ -600,7 +600,7 @@ test("/close uses the current milestone of the facts", async () => {
     },
   });
   host.statuses = { ...OPEN };
-  host.dayWork["me/honk"] = { ok: true, work: { merged: 3, prs: [{ number: 7, inMilestone: true }, { number: 8, inMilestone: false }, { number: 9, inMilestone: false }], issuesClosed: 1 } };
+  host.dayWork["me/honk"] = { ok: true, work: { prs: [{ number: 7, inMilestone: true }, { number: 8, inMilestone: false }, { number: 9, inMilestone: false }], notListed: 0, issuesClosed: 1 } };
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.refreshFacts();
   remex.submit("/close");

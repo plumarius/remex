@@ -325,7 +325,6 @@ test("a pull request belongs to the milestone when it has it, or when an issue i
     ok: true,
     // By number, not in the order of the search.
     work: {
-      merged: 5,
       prs: [
         { number: 10, inMilestone: false },
         { number: 11, inMilestone: true },
@@ -333,6 +332,7 @@ test("a pull request belongs to the milestone when it has it, or when an issue i
         { number: 13, inMilestone: false },
         { number: 14, inMilestone: true },
       ],
+      notListed: 0,
       issuesClosed: 2,
     },
   });
@@ -350,9 +350,17 @@ test("without a milestone, no pull request belongs to one, and no issues are rea
   const gh = fakeGh({ graphql: { data: { search: { issueCount: 2, nodes: [pr(1, null), pr(2, null, [3])] } } } });
   expect(await readDayWork(gh, repo, { milestone: null, from: FROM, to: TO })).toEqual({
     ok: true,
-    work: { merged: 2, prs: [{ number: 1, inMilestone: false }, { number: 2, inMilestone: false }], issuesClosed: 0 },
+    work: { prs: [{ number: 1, inMilestone: false }, { number: 2, inMilestone: false }], notListed: 0, issuesClosed: 0 },
   });
   expect(gh.calls).toHaveLength(1);
+});
+
+test("pull requests the search counts but does not list, or shows as null, are counted as not listed", async () => {
+  const gh = fakeGh({ graphql: { data: { search: { issueCount: 130, nodes: [pr(2, null), null, pr(1, null)] } } } });
+  expect(await readDayWork(gh, repo, { milestone: null, from: FROM, to: TO })).toEqual({
+    ok: true,
+    work: { prs: [{ number: 1, inMilestone: false }, { number: 2, inMilestone: false }], notListed: 128, issuesClosed: 0 },
+  });
 });
 
 test("a failed read or an answer of another shape is an error", async () => {
@@ -373,6 +381,6 @@ test("a failed read of the closed issues keeps the merged pull requests", async 
   const gh = fakeGh({ graphql: { data: { search: { issueCount: 1, nodes: [pr(8, 5)] } } } });
   expect(await readDayWork(gh, repo, { milestone: 5, from: FROM, to: TO })).toEqual({
     ok: true,
-    work: { merged: 1, prs: [{ number: 8, inMilestone: true }], issuesClosed: { error: "HTTP 404" } },
+    work: { prs: [{ number: 8, inMilestone: true }], notListed: 0, issuesClosed: { error: "HTTP 404" } },
   });
 });

@@ -338,10 +338,10 @@ function parseLastChange(data: unknown): Date | null {
 
 /** What happened in a repo during one day, for the close of the day. */
 export interface DayWork {
-  /** Pull requests merged during the day: the count can be more than `prs` holds. */
-  merged: number;
-  /** The first MAX_MERGED of them, by number. */
+  /** Pull requests merged during the day, by number: at most MAX_MERGED of them. */
   prs: readonly MergedPr[];
+  /** The ones merged during the day that `prs` leaves out. */
+  notListed: number;
   /**
    * Issues of the milestone closed during the day, or why they could not be
    * read. Its own read: when it fails, the pull requests still count.
@@ -358,7 +358,7 @@ export interface MergedPr {
 
 export type DayWorkResult = { ok: true; work: DayWork } | { ok: false; error: string };
 
-/** The most pull requests one read lists. A day with more still has its full count. */
+/** The most pull requests one read lists. A day with more counts the others in `notListed`. */
 const MAX_MERGED = 100;
 
 /**
@@ -428,7 +428,7 @@ type SearchNode = {
   closingIssuesReferences?: { nodes?: SearchNode[] };
 } | null;
 
-function parseMerged(data: unknown, repo: RepoSlug, milestone: number | null): { merged: number; prs: MergedPr[] } | null {
+function parseMerged(data: unknown, repo: RepoSlug, milestone: number | null): { prs: MergedPr[]; notListed: number } | null {
   const search = (data as { data?: { search?: { issueCount?: unknown; nodes?: unknown } } })?.data?.search;
   if (typeof search?.issueCount !== "number" || !Array.isArray(search.nodes)) return null;
   const has = (node: SearchNode) => milestone !== null && node?.milestone?.number === milestone;
@@ -437,12 +437,14 @@ function parseMerged(data: unknown, repo: RepoSlug, milestone: number | null): {
   const ownIssue = (issue: SearchNode) => sameRepo(String(issue?.repository?.nameWithOwner ?? ""), repo) && has(issue);
   const prs: MergedPr[] = [];
   for (const pr of search.nodes as SearchNode[]) {
-    if (typeof pr?.number !== "number") return null;
+    // A pull request the token cannot see comes as null: it is only counted.
+    if (pr === null) continue;
+    if (typeof pr.number !== "number") return null;
     prs.push({ number: pr.number, inMilestone: has(pr) || (pr.closingIssuesReferences?.nodes ?? []).some(ownIssue) });
   }
   // The search answers in an order of its own.
   prs.sort((a, b) => a.number - b.number);
-  return { merged: search.issueCount, prs };
+  return { prs, notListed: Math.max(0, search.issueCount - prs.length) };
 }
 
 /** The issues in a GitHub answer closed from `from` to `to`; pull requests do not count. */
