@@ -98,10 +98,12 @@ Before you save or change a file, show the developer the change, and save it
 only after a yes. The exceptions are the plan and the energy of the day: say
 each back in one line and save it, with no yes first.
 
-Write the files in the language you answer in, every line of them, also the
+Write your own text in the files in the language you answer in, also the
 lines with numbers from remex: the examples below are in English only to show
-the form. Keep each heading word for word as an example shows it, in English,
-such as `## What happened`: remex finds the parts of a day file by their
+the form. The developer's words stay as the developer wrote them, and so do
+names, such as a project or a milestone title. The `## ` headings stay in
+English, word for word as the examples show them, such as `## Plan` and
+`## What happened`: remex finds those two parts of a day file by their
 headings.
 
 The files in your folder:
