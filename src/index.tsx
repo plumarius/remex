@@ -70,4 +70,5 @@ createRoot(renderer).render(<App remex={remex} theme={pickTheme({ noColor: proce
 // The next read starts 10 minutes after this one ends, so two never overlap and
 // answers never arrive out of order. refreshFacts never rejects.
 const refreshLoop = () => void remex.refreshFacts().then(() => setTimeout(refreshLoop, REFRESH_MS));
-refreshLoop();
+// The first read of the facts is part of the opening, which needs its numbers.
+void remex.open().then(() => setTimeout(refreshLoop, REFRESH_MS));

@@ -3,6 +3,7 @@
 
 import { type Clock, type Day, dayOf } from "../shared/day.ts";
 import type { Coach, TurnResult } from "./coach.ts";
+import { factsBlock, type Message } from "./coachMessages.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type ProjectName } from "./config.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
@@ -56,7 +57,7 @@ export interface Host {
   quit(): void;
   /** Reads one repo's facts from GitHub. */
   readFacts(repo: RepoSlug): Promise<FactsResult>;
-  coach: Pick<Coach, "turn" | "transcript">;
+  coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile">;
   clock: Clock;
 }
 
@@ -72,20 +73,24 @@ export class Remex {
    * lines, then `notes`, such as a bad REMEX_LOCALE.
    */
   static async start(host: Host, startup: Startup, notes: ChatLine[] = []): Promise<Remex> {
-    const today = dayOf(host.clock.now());
     let earlier: ChatLine[];
     try {
-      earlier = (await host.coach.transcript(today)).map((entry) => ({ kind: entry.from, text: entry.text }));
+      const entries = await host.coach.transcript(dayOf(host.clock.now()));
+      earlier = entries.map((entry) => ({ kind: entry.from, text: entry.text }));
     } catch (err) {
       earlier = [{ kind: "error", text: `cannot read today's conversation: ${(err as Error).message}` }];
     }
-    return new Remex(host, startup, earlier, notes);
+    return new Remex(host, startup, [...earlier, ...notes]);
   }
 
-  private constructor(host: Host, startup: Startup, earlier: ChatLine[], notes: ChatLine[]) {
+  /** The greeting that runs now, if any: a typed line waits for it. */
+  #greeting: Promise<void> | null = null;
+
+  /** `lines` show before the start lines, such as today's conversation so far. */
+  private constructor(host: Host, startup: Startup, lines: ChatLine[]) {
     this.#host = host;
     const state = startState(startup, dayOf(host.clock.now()));
-    this.#state = { ...state, lines: [...earlier, ...state.lines, ...notes] };
+    this.#state = { ...state, lines: [...lines, ...state.lines] };
   }
 
   /** The state now. A new object after each change, so React sees the change. */
@@ -139,11 +144,53 @@ export class Remex {
     this.#set({ facts, today: dayOf(now) });
   }
 
+  /**
+   * Reads the facts, then the coach speaks first: the opening of the day, or
+   * a short welcome back when the day is already open. A line typed in the
+   * meantime waits for it.
+   */
+  open(): Promise<void> {
+    return this.#greet({ first: () => this.refreshFacts(), atStart: true });
+  }
+
+  /**
+   * The coach opens the day, unless it is open. An opening that failed runs
+   * again before the next typed line, and a day that starts at 4:00 while
+   * remex runs gets its own opening. Only a start gets a welcome back.
+   */
+  #greet({ first = async () => {}, atStart = false } = {}): Promise<void> {
+    this.#greeting ??= (async () => {
+      await first();
+      // Nothing to open with no projects, such as with no config.
+      if (this.#state.projects.length === 0) return;
+      const coach = this.#host.coach;
+      const at = this.#host.clock.now();
+      const day = dayOf(at);
+      const facts = this.#factsBlock();
+      if ((await coach.dayStatus(day)) === "new") {
+        const result = await this.#coachTurn({ kind: "opening", at, facts, lastDay: await coach.lastDayFile(day) });
+        if (result.ok) await coach.setDayStatus(day, "open");
+      } else if (atStart) {
+        await this.#coachTurn({ kind: "welcome back", at, facts });
+      }
+    })().finally(() => {
+      this.#greeting = null;
+    });
+    return this.#greeting;
+  }
+
   /** Sends one line to the coach. The chat shows it as the user's line. */
   async #talk(text: string): Promise<void> {
-    const now = this.#host.clock.now();
+    const at = this.#host.clock.now();
     this.#add({ kind: "you", text });
-    await this.#coachTurn((handlers) => this.#host.coach.turn({ day: dayOf(now), said: { text, at: now }, ...handlers }));
+    await this.#greet();
+    await this.#coachTurn({ kind: "you", text, at, facts: this.#factsBlock() });
+  }
+
+  /** The facts block as of now, for the coach. */
+  #factsBlock(): string {
+    const { projects, facts, today } = this.#state;
+    return factsBlock({ projects, facts, today });
   }
 
   /**
@@ -151,9 +198,7 @@ export class Remex {
    * runs, the status bar says the coach is thinking. A failure shows as an
    * error line, unless remex is quitting.
    */
-  async #coachTurn(
-    run: (handlers: { onText: (text: string) => void; onReset: () => void; signal: AbortSignal }) => Promise<TurnResult>,
-  ): Promise<void> {
+  async #coachTurn(message: Message): Promise<TurnResult> {
     this.#set({ turnsRunning: this.#state.turnsRunning + 1 });
     // The index of this turn's coach line, once the first text arrived.
     let at: number | null = null;
@@ -173,13 +218,16 @@ export class Remex {
     const onReset = () => {
       answer = "";
     };
-    const result = await run({ onText, onReset, signal: this.#quitting.signal }).catch(
+    const result = await this.#host.coach
+      .turn({ message, onText, onReset, signal: this.#quitting.signal })
+      .catch(
       (err): TurnResult => ({ ok: false, error: String(err) }),
     );
     this.#set({ turnsRunning: this.#state.turnsRunning - 1 });
     if (!result.ok && !this.#quitting.signal.aborted) {
       this.#add({ kind: "error", text: `the coach stopped: ${result.error}` });
     }
+    return result;
   }
 
   #run(command: Command): void {
