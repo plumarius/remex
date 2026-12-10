@@ -37,10 +37,23 @@ test.each([
   ['{"projects": [{"name": "..", "path": "/a"}]}', "project '..' needs a plain 'name', without '/' or '\\', such as 'honk'"],
   ['{"projects": [{"name": 42, "path": "/a"}]}', "expected text in 'name' of project 1"],
   ['{"projects": [{"name": "honk", "path": ["/a"]}]}', "expected text in 'path' of project 'honk'"],
-  ['{"projects": [], "model": 4}', "expected text in 'model', such as 'sonnet'"],
-  ['{"projects": [], "model": " "}', "expected text in 'model', such as 'sonnet'"],
-  ['{"projects": [], "pomodoroMinutes": 0}', "expected a whole number of minutes in 'pomodoroMinutes', such as 25"],
-  ['{"projects": [], "breakMinutes": "5"}', "expected a whole number of minutes in 'breakMinutes', such as 25"],
+  ['{"projects": [{"name": "honk", "path": "/a", "pat": "/b"}]}', "unknown key 'pat' in project 1: use 'name', 'path'"],
+  ['{"projects": [], "coach": "opus"}', "expected an object in 'coach'"],
+  ['{"projects": [], "coach": {"model": 4}}', "expected text in 'coach.model', such as 'sonnet'"],
+  ['{"projects": [], "coach": {"model": " "}}', "expected text in 'coach.model', such as 'sonnet'"],
+  ['{"projects": [], "coach": {"language": "fr"}}', "expected 'en' or 'es-AR' in 'coach.language'"],
+  ['{"projects": [], "coach": {"modle": "opus"}}', "unknown key 'coach.modle': use 'model', 'language'"],
+  ['{"projects": [], "pomodoro": []}', "expected an object in 'pomodoro'"],
+  ['{"projects": [], "pomodoro": {"workMinutes": 0}}', "expected a whole number of minutes in 'pomodoro.workMinutes', such as 25"],
+  ['{"projects": [], "pomodoro": {"breakMinutes": "5"}}', "expected a whole number of minutes in 'pomodoro.breakMinutes', such as 25"],
+  ['{"projects": [], "pomodoro": {"breakMinutes": 2.5}}', "expected a whole number of minutes in 'pomodoro.breakMinutes', such as 25"],
+  ['{"projects": [], "pomodoro": {"notifications": "no"}}', "expected true or false in 'pomodoro.notifications'"],
+  ['{"projects": [], "pomodoro": {"workMinute": 50}}', "unknown key 'pomodoro.workMinute': use 'workMinutes', 'breakMinutes', 'notifications'"],
+  ['{"projects": [], "theme": "dark"}', "unknown key 'theme': use 'projects', 'coach', 'pomodoro'"],
+  ['{"projects": [], "model": "opus"}', "'model' moved to 'coach.model'"],
+  ['{"projects": [], "pomodoroMinutes": 50}', "'pomodoroMinutes' moved to 'pomodoro.workMinutes'"],
+  ['{"projects": [], "breakMinutes": 10}', "'breakMinutes' moved to 'pomodoro.breakMinutes'"],
+  ['{"projects": [], "notifications": false}', "'notifications' moved to 'pomodoro.notifications'"],
   ['{"projects": [{"name": "honk", "path": "code/honk"}]}', "project 'honk' needs a full 'path', such as '~/code/honk'"],
 ])("%s is invalid: %s", (text, problem) => {
   const result = parseConfig(text, where);
@@ -64,23 +77,28 @@ test("loadConfig says when the file is missing, and reads it when it is there", 
   await writeFile(join(dir, "config.json"), '{"projects": []}');
   expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], settings: DEFAULT_SETTINGS } });
 
-  await writeFile(join(dir, "config.json"), '{"projects": [], "model": " opus "}');
-  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], settings: { ...DEFAULT_SETTINGS, model: "opus" } } });
-
-  await writeFile(join(dir, "config.json"), '{"projects": [], "pomodoroMinutes": 50, "breakMinutes": 10}');
+  await writeFile(join(dir, "config.json"), '{"projects": [], "coach": {"model": " opus "}}');
   expect(await loadConfig(dir, "/home/ada")).toEqual({
     kind: "ok",
-    config: { projects: [], settings: { ...DEFAULT_SETTINGS, pomodoroMinutes: 50, breakMinutes: 10 } },
+    config: { projects: [], settings: { ...DEFAULT_SETTINGS, coach: { model: "opus", language: "en" } } },
   });
 });
 
-test("'notifications' is true or false", async () => {
-  const parse = (text: string) => parseConfig(text, { file: "config.json", home: "/home/ada" });
-  expect(parse('{"projects": [], "notifications": false}')).toMatchObject({ config: { settings: { notifications: false } } });
-  expect(parse('{"projects": [], "notifications": "no"}')).toEqual({
-    kind: "invalid",
-    file: "config.json",
-    problem: "expected true or false in 'notifications'",
+test("each section has its own keys, and a key left out keeps its default", () => {
+  const text = `{
+    "projects": [],
+    "coach": { "language": "es-AR" },
+    "pomodoro": { "workMinutes": 50, "notifications": false }
+  }`;
+  expect(parseConfig(text, where)).toEqual({
+    kind: "ok",
+    config: {
+      projects: [],
+      settings: {
+        coach: { model: "sonnet", language: "es-AR" },
+        pomodoro: { workMinutes: 50, breakMinutes: 5, notifications: false },
+      },
+    },
   });
 });
 

@@ -11,7 +11,7 @@
 // Everything here is pure: the time comes in as an argument, and the files are
 // in pomodoroStore.ts. A pomodoro never calls the model.
 
-import type { ProjectName } from "./config.ts";
+import type { PomodoroSettings, ProjectName } from "./config.ts";
 
 /** One finished or cut pomodoro, as the day's record keeps it. */
 export interface PomodoroEntry {
@@ -33,11 +33,8 @@ export type Timer =
 
 export type Work = Extract<Timer, { kind: "work" }>;
 
-/** The lengths from config.json. */
-export interface Lengths {
-  pomodoroMinutes: number;
-  breakMinutes: number;
-}
+/** The lengths from config.json's 'pomodoro' section. */
+export type Lengths = Pick<PomodoroSettings, "workMinutes" | "breakMinutes">;
 
 /** Something the user may want to hear about, such as with a notification (#8). */
 export type TimerEvent =
@@ -63,7 +60,7 @@ export function startWork({
   now: Date;
   lengths: Lengths;
 }): Work {
-  const end = new Date(now.getTime() + lengths.pomodoroMinutes * MINUTE);
+  const end = new Date(now.getTime() + lengths.workMinutes * MINUTE);
   return { kind: "work", number: earlier + 1, project, intention, start: now, end };
 }
 
@@ -95,7 +92,7 @@ function advance(timer: Timer, now: Date, lengths: Lengths): { timer: Timer; don
   let done: PomodoroEntry | null = null;
   const events: TimerEvent[] = [];
   if (timer.kind === "work" && now >= timer.end) {
-    done = entry(timer, lengths.pomodoroMinutes, false);
+    done = entry(timer, lengths.workMinutes, false);
     events.push({ kind: "work done", project: timer.project, intention: timer.intention });
     timer = { kind: "break", end: new Date(timer.end.getTime() + lengths.breakMinutes * MINUTE) };
   }

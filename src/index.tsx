@@ -7,13 +7,13 @@ import { homedir } from "node:os";
 import COACH_RULES from "./coach-prompt.md" with { type: "text" };
 import { spawnClaude } from "./core/claude.ts";
 import { Coach } from "./core/coach.ts";
-import { parseLocale, systemPrompt } from "./core/coachPrompt.ts";
+import { systemPrompt } from "./core/coachPrompt.ts";
 import { remexDir } from "./core/config.ts";
 import { readDayWork, readFacts, spawnGh } from "./core/github.ts";
 import { PomodoroStore } from "./core/pomodoroStore.ts";
 import { InputHistoryStore } from "./core/inputHistory.ts";
 import { loadProjects, settingsOf } from "./core/projects.ts";
-import { type ChatLine, Remex } from "./core/remex.ts";
+import { Remex } from "./core/remex.ts";
 import { App } from "./tui/App.tsx";
 import { systemClock } from "./shared/day.ts";
 import { pickTheme } from "./tui/theme.ts";
@@ -35,15 +35,14 @@ const renderer = await createCliRenderer({ exitOnCtrlC: false, autoFocus: false 
 const mode = await renderer.waitForThemeMode(300);
 
 const startup = await loading;
-const { locale, problem } = parseLocale(process.env.REMEX_LOCALE);
-const notes: ChatLine[] = problem === null ? [] : [{ kind: "error", text: problem }];
+const { coach: coachSettings } = settingsOf(startup);
 const coach = new Coach({
   dir,
   claude: spawnClaude({
     bin: process.env.REMEX_CLAUDE_BIN || "claude",
     cwd: dir,
-    model: settingsOf(startup).model,
-    systemPrompt: systemPrompt({ rules: COACH_RULES, locale, dir }),
+    model: coachSettings.model,
+    systemPrompt: systemPrompt({ rules: COACH_RULES, locale: coachSettings.language, dir }),
   }),
 });
 
@@ -79,7 +78,6 @@ const remex = await Remex.start(
     },
   },
   startup,
-  notes,
 );
 
 createRoot(renderer).render(<App remex={remex} theme={pickTheme({ noColor: process.env.NO_COLOR, mode })} />);

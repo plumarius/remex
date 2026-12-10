@@ -1,14 +1,11 @@
 import { expect, test } from "bun:test";
-import { parseLocale, systemPrompt } from "./coachPrompt.ts";
+import { isLocale, LOCALES, systemPrompt } from "./coachPrompt.ts";
 
-test("REMEX_LOCALE picks the coach's language, English when not set", () => {
-  expect(parseLocale(undefined)).toEqual({ locale: "en", problem: null });
-  expect(parseLocale("")).toEqual({ locale: "en", problem: null });
-  expect(parseLocale("es-AR")).toEqual({ locale: "es-AR", problem: null });
-  expect(parseLocale("fr")).toEqual({
-    locale: "en",
-    problem: "unknown REMEX_LOCALE 'fr': use 'en' or 'es-AR'. The coach answers in English.",
-  });
+test("en and es-AR are the coach's languages", () => {
+  expect(LOCALES).toEqual(["en", "es-AR"]);
+  expect(isLocale("es-AR")).toBe(true);
+  expect(isLocale("fr")).toBe(false);
+  expect(isLocale("toString")).toBe(false);
 });
 
 test("the system prompt is the rules, the folder, and the language line", () => {
