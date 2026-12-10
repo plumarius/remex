@@ -14,8 +14,9 @@ bun install
 bun run start
 ```
 
-Type a line and press Enter: the coach answers in the chat. A line that
-starts with `/` is a command:
+Type a line and press Enter: the coach answers in the chat. Ctrl+J starts a
+new line, and so do Shift+Enter, Ctrl+Enter and Alt+Enter in a terminal that
+tells them apart from Enter. A line that starts with `/` is a command:
 
 | Command | What it does |
 |---|---|

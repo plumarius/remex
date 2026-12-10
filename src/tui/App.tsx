@@ -2,19 +2,21 @@
 //
 //   +-- chat --------------------------------+-- projects ---------+
 //   |                                        |                     |
+//   +----------------------------------------+                     |
+//   +-- > input -----------------------------+                     |
 //   +----------------------------------------+---------------------+
-//   +-- > input ---------------------------------------------------+
 //    status bar
 
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
-import { type ColorInput, type InputRenderable, SyntaxStyle } from "@opentui/core";
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ColorInput, SyntaxStyle, type TextareaRenderable } from "@opentui/core";
+import { memo, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { argsHint, isCommand } from "../core/commands.ts";
 import { timerLine } from "../core/pomodoro.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
+import { INPUT_KEYS, pastedText } from "./input.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
 import { markdownStyles } from "./markdown.ts";
-import { Sidebar } from "./Sidebar.tsx";
+import { SIDEBAR_WIDTH, Sidebar } from "./Sidebar.tsx";
 import type { Role, Theme } from "./theme.ts";
 
 /** What the screen calls on remex. */
@@ -27,6 +29,7 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
   const state = useSyncExternalStore(remex.subscribe, remex.snapshot);
   const { width } = useTerminalDimensions();
   const c = theme.colors;
+  const sidebar = width >= SIDEBAR_MIN_COLUMNS;
 
   useKeyboard((key) => {
     if (key.ctrl && key.name === "c") remex.quit();
@@ -35,8 +38,11 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
   return (
     <box flexDirection="column" width="100%" height="100%" backgroundColor={c.bg}>
       <box flexDirection="row" flexGrow={1}>
-        <Chat lines={state.lines} theme={theme} />
-        {width >= SIDEBAR_MIN_COLUMNS ? (
+        <box flexDirection="column" flexGrow={1}>
+          <Chat lines={state.lines} theme={theme} />
+          <InputBar width={sidebar ? width - SIDEBAR_WIDTH : width} theme={theme} onSubmit={(line) => remex.submit(line)} />
+        </box>
+        {sidebar ? (
           <Sidebar
             projects={state.projects}
             facts={state.facts}
@@ -46,7 +52,6 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
           />
         ) : null}
       </box>
-      <InputBar theme={theme} onSubmit={(line) => remex.submit(line)} />
       <StatusBar thinking={state.turnsRunning > 0} timer={timerLine(state.timer, state.now)} theme={theme} />
     </box>
   );
@@ -70,7 +75,7 @@ const Chat = memo(function Chat({ lines, theme }: { lines: readonly ChatLine[]; 
   return (
     <box title=" chat " titleColor={c.muted} border borderStyle="rounded" borderColor={c.border} flexGrow={1} paddingX={1}>
       {lines.length === 0 ? (
-        <text fg={c.muted}>Type a line and press Enter. /pomodoro starts a timer, /quit leaves remex.</text>
+        <text fg={c.muted}>Type a line and press Enter. Ctrl+J starts a new line. /pomodoro starts a timer, /quit leaves remex.</text>
       ) : (
         <scrollbox stickyScroll stickyStart="bottom" flexGrow={1}>
           {lines.map((line, i) => (
@@ -129,40 +134,67 @@ const PROMPT = "> ";
 /** The padding before the prompt. An absolute child counts from inside the border. */
 const INPUT_PADDING = 1;
 
-function InputBar({ theme, onSubmit }: { theme: Theme; onSubmit: (line: string) => void }) {
+/** The input grows with its text up to this many lines, and a quarter of the screen. */
+const MAX_INPUT_LINES = 6;
+
+/**
+ * The input, under the chat and as wide as it. Long text wraps, and the box
+ * grows with it. Enter sends; Shift+Enter, Ctrl+Enter, Alt+Enter and Ctrl+J
+ * start a new line (see input.ts).
+ */
+function InputBar({ width, theme, onSubmit }: { width: number; theme: Theme; onSubmit: (text: string) => void }) {
   const c = theme.colors;
-  // The input owns its text; remex clears it through this ref.
-  const input = useRef<InputRenderable>(null);
+  // The textarea owns its text; this copy draws the prompt and the hint.
+  const input = useRef<TextareaRenderable>(null);
   const [text, setText] = useState("");
+  // The hint follows the cursor, so a cursor move draws again.
+  const [, cursorMoved] = useReducer((n: number) => n + 1, 0);
+  const maxLines = Math.max(1, Math.min(MAX_INPUT_LINES, Math.floor(useTerminalDimensions().height / 4)));
   // A line that starts with "/" is a command: the prompt turns to the command
   // color, and a band of light sweeps over it once. The "/" itself says it in words.
   const command = isCommand(text);
   const center = useShimmer(command && theme.motion ? "command" : null, PROMPT.length);
   const promptColor = command ? c.command : c.you;
+  // The input is the one place to type, so a key always brings the focus back.
+  // index.tsx turns off focus on click; this covers any other way to lose it.
+  useKeyboard(() => {
+    if (input.current && !input.current.focused) input.current.focus();
+  });
 
   return (
-    <box border borderStyle="rounded" borderColor={c.border} backgroundColor={c.panel} height={3} flexDirection="row" paddingX={1}>
+    <box border borderStyle="rounded" borderColor={c.border} backgroundColor={c.panel} flexShrink={0} flexDirection="row" paddingX={1}>
       <text flexShrink={0}>
         <strong>
           <ShimmerText text={PROMPT} center={center} base={promptColor} light={c.text} />
         </strong>
       </text>
-      <ArgsHint text={text} input={input.current} theme={theme} />
-      <input
+      <ArgsHint text={text} input={input.current} room={width - 2 * (INPUT_PADDING + 1) - PROMPT.length} theme={theme} />
+      <textarea
         ref={input}
         focused
         flexGrow={1}
-        placeholder="Write to remex, or /pomodoro, /stop, /quit"
+        minHeight={1}
+        maxHeight={maxLines}
+        wrapMode="word"
+        keyBindings={INPUT_KEYS}
+        // 43 characters: one line in an 80 column terminal, beside the sidebar.
+        placeholder="Write to remex, or /pomodoro, /close, /quit"
         textColor={c.text}
         focusedTextColor={c.text}
         placeholderColor={c.muted}
         backgroundColor={c.panel}
         focusedBackgroundColor={c.panel}
-        onInput={setText}
-        onSubmit={(line) => {
-          onSubmit(line);
-          // Clears the text, and calls onInput with "".
-          if (input.current) input.current.value = "";
+        onContentChange={() => setText(input.current?.plainText ?? "")}
+        onCursorChange={cursorMoved}
+        onPaste={(event) => {
+          // Some terminals paste line breaks as "\r": insert the text cleaned.
+          event.preventDefault();
+          input.current?.insertText(pastedText(event.bytes));
+        }}
+        onSubmit={() => {
+          if (!input.current) return;
+          onSubmit(input.current.plainText);
+          input.current.setText("");
         }}
       />
     </box>
@@ -171,19 +203,17 @@ function InputBar({ theme, onSubmit }: { theme: Theme; onSubmit: (line: string) 
 
 /**
  * The rest of a command, dimmed after the cursor, such as " <intention>" after
- * "/pomodoro honk". It shows only while the cursor is at the end of the text
- * and the hint fits: the input scrolls once the text fills it.
+ * "/pomodoro honk". It shows only while the cursor is at the end of a one-line
+ * text and the hint fits on the cursor's row. `room` is the width of the text.
  */
-function ArgsHint({ text, input, theme }: { text: string; input: InputRenderable | null; theme: Theme }) {
-  // The input's own width is not laid out yet while this draws: the terminal's is.
-  const room = useTerminalDimensions().width - 2 * (INPUT_PADDING + 1) - PROMPT.length;
+function ArgsHint({ text, input, room, theme }: { text: string; input: TextareaRenderable | null; room: number; theme: Theme }) {
   const hint = argsHint(text);
-  if (hint === null || input === null) return null;
+  if (hint === null || input === null || text.includes("\n")) return null;
   const cursor = input.visualCursor;
   if (cursor.logicalCol !== text.length) return null;
   if (cursor.visualCol + hint.length > room) return null;
   return (
-    <box position="absolute" top={0} left={INPUT_PADDING + PROMPT.length + cursor.visualCol} height={1} zIndex={10}>
+    <box position="absolute" top={cursor.visualRow} left={INPUT_PADDING + PROMPT.length + cursor.visualCol} height={1} zIndex={10}>
       <text fg={theme.colors.muted}>{hint}</text>
     </box>
   );

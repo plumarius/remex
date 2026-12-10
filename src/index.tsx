@@ -26,7 +26,9 @@ const dir = remexDir(process.env, home);
 const loading = loadProjects(dir, home);
 
 // Ctrl+C goes through App, so remex quits the same way as with /quit.
-const renderer = await createCliRenderer({ exitOnCtrlC: false });
+// A click does not move the focus: the input keeps it, so typing always works.
+// A dialog, if remex ever has one, focuses itself in code.
+const renderer = await createCliRenderer({ exitOnCtrlC: false, autoFocus: false });
 // The terminal says whether its background is dark or light. A terminal that
 // does not answer gets the dark theme.
 const mode = await renderer.waitForThemeMode(300);
