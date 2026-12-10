@@ -5,14 +5,15 @@
 //
 //   The day 2026-12-09, from 04:00 to 04:00 the next morning.
 //   Focused in total: 2h 30m in 6 pomodoros (1 cut).
-//   honk | focused 2h 30m in 6 pomodoros (1 cut) | 3 pull requests merged: 1 (#12) for milestone "Hosted honk", 2 (#9, #14) not | 3 issues of "Hosted honk" closed
-//   big | no focused time | 1 pull request merged: #7 | no milestone
+//   honk | focused 2h 30m in 6 pomodoros (1 cut) | 3 pull requests merged: 1 (PR #12) for milestone "Hosted honk", 2 (PR #9, PR #14) not | 3 issues of "Hosted honk" closed
+//   big | no focused time | 1 pull request merged: PR #7 | no milestone
 //
 // The numbers of the pull requests let the coach set them next to a plan
 // that names them. Their titles stay out: other people write them.
 
 import type { Day } from "../shared/day.ts";
 import type { ProjectName } from "./config.ts";
+import { plural } from "./facts.ts";
 import type { DayWorkResult, MergedPr } from "./github.ts";
 import { durationLine, type PomodoroEntry, type Timer } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
@@ -76,19 +77,16 @@ function githubParts(day: ProjectDay | undefined): string[] {
   const { prs, notListed, issuesClosed } = day.work.work;
   const milestone = day.milestone;
   const merged = prs.length + notListed;
-  const count = merged === 0 ? "no pull requests merged" : merged === 1 ? "1 pull request merged" : `${merged} pull requests merged`;
+  const count = merged === 0 ? "no pull requests merged" : `${plural(merged, "pull request")} merged`;
   // GitHub can leave some out of the list (github.ts, DayWork).
   const listed = notListed === 0 ? count : `${count}, ${prs.length} of them listed`;
-  const all = prs.length === 0 ? count : `${listed}: ${numbers(prs)}`;
-  if (milestone === "none") return [all, "no milestone"];
-  if (milestone === "unknown") return [all, "milestone not known"];
+  const withList = (list: string) => (prs.length === 0 ? count : `${listed}: ${list}`);
+  if (milestone === "none") return [withList(numbers(prs)), "no milestone"];
+  if (milestone === "unknown") return [withList(numbers(prs)), "milestone not known"];
   // The title is text from GitHub: JSON quotes it, so it reads as data.
   const title = JSON.stringify(milestone.title);
   const group = (part: readonly MergedPr[]) => (part.length === 0 ? "0" : `${part.length} (${numbers(part)})`);
-  const split =
-    prs.length === 0
-      ? count
-      : `${listed}: ${group(prs.filter((pr) => pr.inMilestone))} for milestone ${title}, ${group(prs.filter((pr) => !pr.inMilestone))} not`;
+  const split = withList(`${group(prs.filter((pr) => pr.inMilestone))} for milestone ${title}, ${group(prs.filter((pr) => !pr.inMilestone))} not`);
   const issues =
     typeof issuesClosed !== "number"
       ? `cannot read the closed issues of ${title}: ${issuesClosed.error}`
@@ -98,9 +96,9 @@ function githubParts(day: ProjectDay | undefined): string[] {
   return [split, issues];
 }
 
-/** "#9, #14" */
+/** "PR #9, PR #14": spelled as in the facts of the morning. */
 function numbers(prs: readonly MergedPr[]): string {
-  return prs.map((pr) => `#${pr.number}`).join(", ");
+  return prs.map((pr) => `PR #${pr.number}`).join(", ");
 }
 
 /**
