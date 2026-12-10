@@ -147,6 +147,8 @@ function readProjects(value: unknown, home: string): ProjectConfig[] {
     if (/[/\\]/.test(name) || name === "." || name === "..") {
       fail(`project '${name}' needs a plain 'name', without '/' or '\\', such as 'honk'`);
     }
+    // Commands split on spaces: "/pomodoro my app" would read 'app' as the intention.
+    if (/\s/.test(name)) fail(`project '${name}' needs a name without spaces, such as '${name.replace(/\s+/g, "-")}'`);
     // macOS file names ignore case, so "Honk" and "honk" would share a file.
     if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) fail(`two projects are named '${name}'`);
     projects.push({ name: name as ProjectName, path });
