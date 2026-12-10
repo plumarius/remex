@@ -1,6 +1,7 @@
 // The facts about each project, from GitHub: its current milestone, its
-// last change, and CI on its default branch. remex gathers them with code, and no model is involved. The
-// sidebar, the coach's opening and the close of the day all read this shape.
+// last change, and CI on its default branch. remex gathers them with code,
+// and no model is involved. The sidebar, the coach's opening and the close
+// of the day all read this shape.
 //
 // The decisions are pure functions of plain values (currentMilestone,
 // dueLine, ...). readFacts does the I/O, through a `gh` that is passed in.
@@ -109,7 +110,7 @@ export type FactsState =
 /**
  * The state after one read. A failed read keeps the last values and marks
  * them stale, so the sidebar can say since when. CI is the exception: an old
- * red or green would mislead, so it becomes the read's error.
+ * red or green would mislead, so it becomes unknown.
  */
 export function nextFactsState(
   previous: FactsState,
@@ -118,7 +119,9 @@ export function nextFactsState(
 ): FactsState {
   if (read.ok) return { kind: "known", facts: read.facts, readAt: now, stale: null };
   if (previous.kind === "known") {
-    return { ...previous, facts: { ...previous.facts, ci: { ok: false, error: read.error } }, stale: read.error };
+    // The read's error may come from another call, so it is not CI's own.
+    const ci: MainCi = { ok: false, error: "the read of the other facts failed" };
+    return { ...previous, facts: { ...previous.facts, ci }, stale: read.error };
   }
   return { kind: "failed", error: read.error };
 }

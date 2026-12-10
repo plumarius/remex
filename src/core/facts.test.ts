@@ -78,7 +78,7 @@ describe("a read of the facts", () => {
     expect(nextFactsState(known, { ok: false, error: "no network" }, later)).toEqual({
       kind: "known",
       // CI is not kept: an old red or green would mislead.
-      facts: { ...facts, ci: { ok: false, error: "no network" } },
+      facts: { ...facts, ci: { ok: false, error: "the read of the other facts failed" } },
       readAt: at,
       stale: "no network",
     });

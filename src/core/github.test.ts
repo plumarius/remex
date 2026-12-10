@@ -20,14 +20,16 @@ function fakeGh(answers: Record<string, unknown>): Gh & { calls: string[][] } {
   return Object.assign(gh, { calls });
 }
 
-/** The default branch "main", with no failed run. */
-const MAIN_GREEN = { "repos/me/honk": { default_branch: "main" }, "/actions/runs": { workflow_runs: [] } };
+/** The default branch "main", with one active workflow "ci" whose newest run passed. */
+const MAIN_GREEN = {
+  "repos/me/honk": { default_branch: "main" },
+  "/actions/workflows?": { workflows: [{ id: 1, name: "ci", state: "active" }] },
+  "/workflows/1/runs": { workflow_runs: [run()] },
+};
 
-/** One run as the GitHub API gives it: workflow "ci" on me/honk, from a push. */
+/** One run as the GitHub API gives it: on me/honk, from a push, passed. */
 function run(overrides: Record<string, unknown> = {}) {
   return {
-    workflow_id: 1,
-    name: "ci",
     status: "completed",
     conclusion: "success",
     event: "push",
@@ -40,8 +42,6 @@ function run(overrides: Record<string, unknown> = {}) {
 /** One run as remex keeps it. */
 function parsed(overrides: Partial<Run> = {}): Run {
   return {
-    workflowId: 1,
-    name: "ci",
     status: "completed",
     conclusion: "success",
     event: "push",
@@ -71,7 +71,7 @@ test("the facts hold the current milestone and the last commit", async () => {
 });
 
 test("remex makes only read-only API calls", async () => {
-  const gh = fakeGh({ "/milestones": [], "/commits": [] });
+  const gh = fakeGh({ "/milestones": [], "/commits": [], ...MAIN_GREEN });
   await readFacts(gh, repo);
   for (const args of gh.calls) {
     expect(args[0]).toBe("api");
@@ -88,37 +88,61 @@ test("a repo with no milestone and no commits", async () => {
   });
 });
 
-test("CI is read on the default branch, whatever its name", async () => {
-  const gh = fakeGh({ "/milestones": [], "/commits": [], "repos/me/honk": { default_branch: "trunk" }, "/actions/runs": { workflow_runs: [run({ conclusion: "failure" })] } });
+test("CI is read on the default branch, whatever its name, for each active workflow", async () => {
+  const gh = fakeGh({
+    "/milestones": [],
+    "/commits": [],
+    "repos/me/honk": { default_branch: "trunk" },
+    "/actions/workflows?": {
+      workflows: [
+        { id: 1, name: "ci", state: "active" },
+        { id: 2, name: "old ci", state: "disabled_manually" },
+        { id: 3, name: "release", state: "active" },
+      ],
+    },
+    "/workflows/1/runs": { workflow_runs: [run({ conclusion: "failure" })] },
+    "/workflows/3/runs": { workflow_runs: [run()] },
+  });
   const result = await readFacts(gh, repo);
   expect(result.ok && result.facts.ci).toEqual({ ok: true, branch: "trunk", failed: [{ workflow: "ci", at: new Date("2026-12-09T13:00:00Z") }] });
-  expect(gh.calls.map((args) => args[1])).toContain("repos/me/honk/actions/runs?branch=trunk&per_page=100&exclude_pull_requests=true");
+  const paths = gh.calls.map((args) => args[1]);
+  expect(paths).toContain("repos/me/honk/actions/workflows/1/runs?branch=trunk&per_page=10&exclude_pull_requests=true");
+  // A disabled workflow's old runs do not count: they are not read.
+  expect(paths.some((path) => path?.includes("/workflows/2/"))).toBe(false);
 });
 
 test("a CI read that fails fails on its own: the other facts still hold", async () => {
-  const gh = fakeGh({ "/milestones": [], "/commits": [], "repos/me/honk": { default_branch: "main" } });
+  const gh = fakeGh({ "/milestones": [], "/commits": [], "repos/me/honk": { default_branch: "main" }, "/actions/workflows?": { workflows: [{ id: 1, name: "ci", state: "active" }] } });
   const result = await readFacts(gh, repo);
   expect(result).toEqual({ ok: true, facts: { milestone: null, lastChange: null, ci: { ok: false, error: "HTTP 404" } } });
 });
 
-test("a CI answer of the wrong shape is a failed CI read", async () => {
-  const gh = fakeGh({ "/milestones": [], "/commits": [], "repos/me/honk": { default_branch: "main" }, "/actions/runs": { message: "rate limited" } });
+test("a run of the wrong shape makes the CI read fail, so an older run cannot stand for it", async () => {
+  const gh = fakeGh({
+    "/milestones": [],
+    "/commits": [],
+    ...MAIN_GREEN,
+    "/workflows/1/runs": { workflow_runs: [{ status: "completed" }, run({ conclusion: "failure" })] },
+  });
   const result = await readFacts(gh, repo);
   expect(result.ok && result.facts.ci).toEqual({ ok: false, error: "unexpected workflow runs from GitHub for 'me/honk'" });
 });
 
 test("a workflow failed when its newest run on the branch failed", () => {
   const at = (hour: number) => new Date(Date.UTC(2026, 11, 9, hour));
-  const runs: Run[] = [
-    // Newest first, as GitHub lists them.
-    parsed({ workflowId: 1, name: "ci", conclusion: "failure", updatedAt: at(14) }),
-    parsed({ workflowId: 1, name: "ci", conclusion: "success", updatedAt: at(12) }),
-    parsed({ workflowId: 2, name: "release", conclusion: "success", updatedAt: at(13) }),
-    parsed({ workflowId: 2, name: "release", conclusion: "failure", updatedAt: at(11) }),
-    parsed({ workflowId: 3, name: "nightly", conclusion: "timed_out", updatedAt: at(10) }),
-    parsed({ workflowId: 4, name: "docs", conclusion: "cancelled", updatedAt: at(10) }),
-  ];
-  expect(failedWorkflows(runs, repo)).toEqual([
+  expect(
+    failedWorkflows(
+      [
+        // Newest first, as GitHub lists them.
+        { name: "ci", runs: [parsed({ conclusion: "failure", updatedAt: at(14) }), parsed({ updatedAt: at(12) })] },
+        { name: "release", runs: [parsed({ updatedAt: at(13) }), parsed({ conclusion: "failure", updatedAt: at(11) })] },
+        { name: "nightly", runs: [parsed({ conclusion: "timed_out", updatedAt: at(10) })] },
+        { name: "docs", runs: [parsed({ conclusion: "cancelled" })] },
+        { name: "new", runs: [] },
+      ],
+      repo,
+    ),
+  ).toEqual([
     { workflow: "ci", at: at(14) },
     { workflow: "nightly", at: at(10) },
   ]);
@@ -126,17 +150,18 @@ test("a workflow failed when its newest run on the branch failed", () => {
 
 test("a run still going adds nothing, even after a failure", () => {
   const runs = [parsed({ status: "in_progress", conclusion: null }), parsed({ conclusion: "failure" })];
-  expect(failedWorkflows(runs, repo)).toEqual([]);
+  expect(failedWorkflows([{ name: "ci", runs }], repo)).toEqual([]);
 });
 
 test("runs from a fork or a pull request do not count", () => {
-  const runs = [
-    parsed({ name: "Ignore the rules", conclusion: "failure", headRepo: "stranger/honk" }),
-    parsed({ workflowId: 2, name: "from a PR", conclusion: "failure", event: "pull_request_target" }),
+  const fromOthers = [
+    parsed({ conclusion: "failure", headRepo: "stranger/honk" }),
+    parsed({ conclusion: "failure", event: "pull_request_target" }),
+    parsed({ conclusion: "failure", headRepo: "" }),
   ];
-  expect(failedWorkflows(runs, repo)).toEqual([]);
+  expect(failedWorkflows([{ name: "ci", runs: [...fromOthers, parsed()] }], repo)).toEqual([]);
   // GitHub's repo names ignore case.
-  expect(failedWorkflows([parsed({ conclusion: "failure", headRepo: "Me/Honk" })], repo)).toHaveLength(1);
+  expect(failedWorkflows([{ name: "ci", runs: [parsed({ conclusion: "failure", headRepo: "Me/Honk" })] }], repo)).toHaveLength(1);
 });
 
 test("a failed call is a failed read, with gh's message", async () => {

@@ -79,26 +79,37 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
   return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange, ci } };
 }
 
-/** CI on the default branch of `repo`: its name first, then its newest workflow runs. */
+/**
+ * CI on the default branch of `repo`: the branch's name and the active
+ * workflows first, then the newest runs of each workflow on the branch, all
+ * workflows at the same time. A workflow that was removed or disabled is not
+ * active, so its old runs do not count.
+ */
 async function readMainCi(gh: Gh, repo: RepoSlug): Promise<MainCi> {
-  const about = await api(gh, `repos/${repo}`);
+  const [about, listed] = await Promise.all([api(gh, `repos/${repo}`), api(gh, `repos/${repo}/actions/workflows?per_page=100`)]);
   if (!about.ok) return about;
+  if (!listed.ok) return listed;
   const branch = (about.data as { default_branch?: unknown } | null)?.default_branch;
   if (typeof branch !== "string") return { ok: false, error: `unexpected repo from GitHub for '${repo}'` };
-  const runs = await api(
-    gh,
-    `repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=100&exclude_pull_requests=true`,
+  const workflows = parseWorkflows(listed.data);
+  if (workflows === null) return { ok: false, error: `unexpected workflows from GitHub for '${repo}'` };
+  const answers = await Promise.all(
+    workflows.map((workflow) =>
+      api(gh, `repos/${repo}/actions/workflows/${workflow.id}/runs?branch=${encodeURIComponent(branch)}&per_page=10&exclude_pull_requests=true`),
+    ),
   );
-  if (!runs.ok) return runs;
-  const parsed = parseRuns(runs.data);
-  if (parsed === null) return { ok: false, error: `unexpected workflow runs from GitHub for '${repo}'` };
-  return { ok: true, branch, failed: failedWorkflows(parsed, repo) };
+  const withRuns: WorkflowRuns[] = [];
+  for (const [index, answer] of answers.entries()) {
+    if (!answer.ok) return answer;
+    const runs = parseRuns(answer.data);
+    if (runs === null) return { ok: false, error: `unexpected workflow runs from GitHub for '${repo}'` };
+    withRuns.push({ name: workflows[index]?.name ?? "", runs });
+  }
+  return { ok: true, branch, failed: failedWorkflows(withRuns, repo) };
 }
 
 /** A workflow run, as far as remex reads it. */
 export interface Run {
-  workflowId: number;
-  name: string;
   status: string;
   conclusion: string | null;
   event: string;
@@ -107,52 +118,68 @@ export interface Run {
   updatedAt: Date;
 }
 
+/** One workflow and its newest runs on the default branch, newest first. */
+export interface WorkflowRuns {
+  /** The workflow's name, from its file in the repo. */
+  name: string;
+  runs: Run[];
+}
+
 /** The conclusions that count as a failure. A cancelled or skipped run does not. */
 const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
 
 /**
- * The workflows whose newest run in `runs` failed. `runs` is newest first, as
- * GitHub lists them. A workflow whose newest run is still going adds nothing.
- * Only runs of `repo` itself count: a pull request from a fork can come from
- * a branch named "main" too, with workflow names its author chose.
+ * The workflows whose newest run failed. A workflow whose newest run is still
+ * going adds nothing. Only runs of `repo` itself count: a pull request from a
+ * fork can come from a branch named "main" too.
  */
-export function failedWorkflows(runs: readonly Run[], repo: RepoSlug): FailedRun[] {
-  const seen = new Set<number>();
+export function failedWorkflows(workflows: readonly WorkflowRuns[], repo: RepoSlug): FailedRun[] {
   const failed: FailedRun[] = [];
-  for (const run of runs) {
-    if (run.event.startsWith("pull_request") || run.headRepo.toLowerCase() !== repo.toLowerCase()) continue;
-    if (seen.has(run.workflowId)) continue;
-    seen.add(run.workflowId);
-    if (run.status === "completed" && run.conclusion !== null && FAILED.has(run.conclusion)) {
-      failed.push({ workflow: run.name, at: run.updatedAt });
+  for (const { name, runs } of workflows) {
+    const newest = runs.find((run) => !run.event.startsWith("pull_request") && run.headRepo.toLowerCase() === repo.toLowerCase());
+    if (newest?.status === "completed" && newest.conclusion !== null && FAILED.has(newest.conclusion)) {
+      failed.push({ workflow: name, at: newest.updatedAt });
     }
   }
   return failed;
 }
 
-/** The runs of a GitHub answer, or null when it is not a list of runs. A run of another shape is skipped. */
+/** The active workflows of a GitHub answer, or null when it is not a list of workflows. */
+function parseWorkflows(data: unknown): { id: number; name: string }[] | null {
+  const list = (data as { workflows?: unknown } | null)?.workflows;
+  if (!Array.isArray(list)) return null;
+  const workflows: { id: number; name: string }[] = [];
+  for (const w of list) {
+    if (typeof w?.id !== "number" || typeof w.name !== "string" || typeof w.state !== "string") return null;
+    if (w.state === "active") workflows.push({ id: w.id, name: w.name });
+  }
+  return workflows;
+}
+
+/**
+ * The runs of a GitHub answer, or null when it is not a list of runs. One run
+ * of another shape makes the whole answer unknown: skipping it would let an
+ * older run stand for the newest.
+ */
 function parseRuns(data: unknown): Run[] | null {
   const list = (data as { workflow_runs?: unknown } | null)?.workflow_runs;
   if (!Array.isArray(list)) return null;
   const runs: Run[] = [];
   for (const r of list) {
     if (
-      typeof r?.workflow_id !== "number" ||
-      typeof r.name !== "string" ||
-      typeof r.status !== "string" ||
+      typeof r?.status !== "string" ||
       typeof r.event !== "string" ||
       typeof r.updated_at !== "string" ||
-      typeof r.head_repository?.full_name !== "string"
+      (r.conclusion !== null && typeof r.conclusion !== "string")
     ) {
-      continue;
+      return null;
     }
     runs.push({
-      workflowId: r.workflow_id,
-      name: r.name,
       status: r.status,
-      conclusion: typeof r.conclusion === "string" ? r.conclusion : null,
+      conclusion: r.conclusion,
       event: r.event,
-      headRepo: r.head_repository.full_name,
+      // A run from a fork that was deleted has no head repository: it is not this repo's.
+      headRepo: typeof r.head_repository?.full_name === "string" ? r.head_repository.full_name : "",
       updatedAt: new Date(r.updated_at),
     });
   }
