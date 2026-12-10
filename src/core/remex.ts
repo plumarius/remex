@@ -36,7 +36,7 @@ import {
   createItems,
   errorNews,
   type NewMilestone,
-  type Proposal,
+  type ProposalItem,
   type ProposalStore,
   proposalText,
 } from "./proposal.ts";
@@ -148,6 +148,12 @@ export interface Host {
   notify: SendNotification;
   clock: Clock;
 }
+
+/**
+ * A proposal file during a /create: what remex last read or wrote in it (null
+ * once remex removed it), or a new proposal the coach wrote meanwhile.
+ */
+type ProposalFile = { kind: "ours"; text: string | null } | { kind: "replaced" };
 
 /** How often a running timer saves the time remex last ran, for a restart after a crash. */
 const SEEN_EVERY_MS = 60_000;
@@ -574,12 +580,16 @@ export class Remex {
    */
   #coachTurn(message: Message): Promise<TurnResult> {
     this.#set({ turnsRunning: this.#state.turnsRunning + 1 });
+    // The project the message's facts name as current: its proposal is the
+    // one the coach writes, though the developer may pick another before
+    // the turn starts or ends.
+    const project = this.#currentProject();
     const before = this.#lastTurn;
     const turn = (async () => {
       await before;
       await this.#proposalWork;
       const news = this.#news.splice(0);
-      const result = await this.#runCoachTurn(message, news);
+      const result = await this.#runCoachTurn({ message, news, project });
       if (!result.ok) this.#news.unshift(...news);
       return result;
     })();
@@ -588,9 +598,7 @@ export class Remex {
     return turn;
   }
 
-  async #runCoachTurn(message: Message, news: readonly string[]): Promise<TurnResult> {
-    // The proposal of the project the turn is about, though the developer may pick another meanwhile.
-    const project = this.#currentProject();
+  async #runCoachTurn({ message, news, project }: { message: Message; news: readonly string[]; project: ProjectView | null }): Promise<TurnResult> {
     // The index of this turn's coach line, once the first text arrived.
     let at: number | null = null;
     let answer = "";
@@ -914,35 +922,41 @@ export class Remex {
       return;
     }
     const { proposal, repo } = seen.checked;
-    const outcome = await createItems(proposal.items, (item) =>
-      this.#host.createMilestone(repo, item).catch((err): Read<number> => ({ ok: false, error: String(err) })),
-    );
-    const news = createdNews(repo, outcome);
+    let file: ProposalFile = { kind: "ours", text: seen.text };
+    const outcome = await createItems(proposal.items, {
+      create: (item) => this.#host.createMilestone(repo, item).catch((err): Read<number> => ({ ok: false, error: String(err) })),
+      // Each item leaves the file once it is created: a quit loses at most the one GitHub is creating.
+      created: async (rest) => {
+        file = await this.#takeOut(project, file, rest);
+      },
+    });
+    if (file.kind === "ours" && (await this.#host.proposals.read(name)) !== file.text) file = { kind: "replaced" };
+    const news = createdNews(repo, outcome, { file: file.kind === "ours" ? "kept" : "replaced" });
     this.#news.push(news.coach);
     for (const line of news.screen) this.#add(line);
-    if (outcome.created.length > 0) {
-      await this.#leaveProposal(project, seen.text, outcome.kind === "all" ? null : { items: outcome.rest });
-      // The sidebar and the coach see the new milestones now, not at the next refresh.
-      await this.#refreshProject(project);
-    }
+    // The sidebar and the coach see the new milestones now, not at the next refresh.
+    if (outcome.created.length > 0) await this.#refreshProject(project);
   }
 
   /**
-   * After a /create, what was created leaves `project`'s proposal file:
-   * `rest` is what is left, or null for nothing. When the coach wrote a new
-   * proposal meanwhile, the file no longer holds `shown`, and stays as the
-   * coach wrote it: the end of the coach's turn shows it.
+   * Writes `rest`, what a /create has still to create, as `project`'s
+   * proposal file, or removes the file when nothing is left. When the file no
+   * longer holds what remex last read or wrote in it, the coach wrote a new
+   * proposal meanwhile: remex leaves it as it is, and the end of the coach's
+   * turn shows it.
    */
-  async #leaveProposal(project: ProjectView, shown: string, rest: Proposal | null): Promise<void> {
+  async #takeOut(project: ProjectView, file: ProposalFile, rest: readonly ProposalItem[]): Promise<ProposalFile> {
     const { name } = project;
-    if ((await this.#host.proposals.read(name)) !== shown) return;
-    if (rest === null) {
+    if (file.kind === "replaced" || (await this.#host.proposals.read(name)) !== file.text) return { kind: "replaced" };
+    const [first, ...more] = rest;
+    if (first === undefined) {
       await this.#host.proposals.remove(name);
       this.#proposals.delete(name);
-      return;
+      return { kind: "ours", text: null };
     }
-    const text = await this.#host.proposals.write(name, rest);
+    const text = await this.#host.proposals.write(name, { items: [first, ...more] });
     this.#proposals.set(name, { text, checked: checkProposal(text, project.repo) });
+    return { kind: "ours", text };
   }
 
   /** /drop: removes the current project's proposal, and creates nothing. */

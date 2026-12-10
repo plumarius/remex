@@ -1276,8 +1276,12 @@ test("a proposal the coach writes while /create runs stays, and shows at the end
   await idle();
   expect(host.created.map((c) => c.milestone.title)).toEqual(["v0.2"]);
   expect(host.proposalFiles.honk).toBe(proposalOf("v0.3"));
-  remex.submit("and v0.3?");
+  // The news says what happened to the file: the new proposal was left as it is.
+  remex.submit("ok");
   await idle();
+  expect(host.news.at(-1)).toEqual([
+    'The developer typed /create: remex created milestone #101 "v0.2" in me/honk. You wrote a new proposal meanwhile, and remex left it as it is.',
+  ]);
   expect(notes(remex).at(-1)).toBe("Create in me/honk:\n  milestone  v0.3, due 2027-01-31\n/create to create it, /drop to drop it");
 });
 
@@ -1306,4 +1310,46 @@ test("the end of a turn reads the proposal of the project the turn was about, af
     "current project: remex",
     "Create in me/honk:\n  milestone  v0.2, due 2027-01-31\n/project honk, then /create to create it, /drop to drop it",
   ]);
+});
+
+test("a queued turn reads the proposal of the project its facts name, though the developer switched before it started", async () => {
+  const { host, remex } = await startTwo();
+  const turn = host.coach.turn;
+  let release = () => {};
+  const firstDone = new Promise<void>((done) => (release = done));
+  let calls = 0;
+  host.coach.turn = async (input) => {
+    calls += 1;
+    if (calls === 1) await firstDone;
+    // The coach writes honk's proposal in the second turn, the one typed on honk.
+    if (calls === 2) host.proposalFiles.honk = proposalOf("v0.2");
+    return turn(input);
+  };
+  remex.submit("one");
+  await idle();
+  remex.submit("two");
+  await idle();
+  remex.selectProject("remex");
+  await idle();
+  release();
+  await idle();
+  expect(host.messages[1]?.facts).toStartWith("current project: honk\n");
+  expect(notes(remex)).toEqual([
+    "current project: remex",
+    "Create in me/honk:\n  milestone  v0.2, due 2027-01-31\n/project honk, then /create to create it, /drop to drop it",
+  ]);
+});
+
+test("each created item leaves the file at once, so a quit during a slow /create loses at most the item in flight", async () => {
+  const { host, remex, writes } = await startWithCoachWriting();
+  writes.file = proposalOf("a", "b", "c");
+  remex.submit("plan it");
+  await idle();
+  const create = host.createMilestone;
+  // GitHub never answers for "b": remex quits while it waits.
+  host.createMilestone = (repo, milestone) => (milestone.title === "b" ? new Promise(() => {}) : create(repo, milestone));
+  remex.submit("/create");
+  await idle();
+  expect(host.created.map((c) => c.milestone.title)).toEqual(["a"]);
+  expect(JSON.parse(host.proposalFiles.honk ?? "").items.map((item: { title: string }) => item.title)).toEqual(["b", "c"]);
 });

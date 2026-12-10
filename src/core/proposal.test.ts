@@ -105,25 +105,31 @@ test("a proposal file that remex writes reads back the same", () => {
 
 const items = (...titles: string[]) => titles.map((title) => ({ kind: "milestone" as const, title, description: "", due: null }));
 
-test("items are created in order, and the first failure stops the rest", async () => {
+test("items are created in order, each one is reported at once, and the first failure stops the rest", async () => {
   const calls: string[] = [];
-  const outcome = await createItems(items("a", "b", "c"), async (item) => {
-    calls.push(item.title);
-    return item.title === "b" ? { ok: false, error: "gh: Validation Failed (HTTP 422)" } : { ok: true, value: calls.length };
+  const outcome = await createItems(items("a", "b", "c"), {
+    create: async (item) => {
+      calls.push(item.title);
+      return item.title === "b" ? { ok: false, error: "gh: Validation Failed (HTTP 422)" } : { ok: true, value: calls.length };
+    },
+    created: async (rest) => {
+      calls.push(`left: ${rest.map((item) => item.title).join(" ")}`);
+    },
   });
-  expect(calls).toEqual(["a", "b"]);
+  expect(calls).toEqual(["a", "left: b c", "b"]);
   expect(outcome).toEqual({
     kind: "stopped",
     created: [{ item: items("a")[0]!, number: 1 }],
     error: "gh: Validation Failed (HTTP 422)",
     rest: items("b", "c") as never,
   });
-  expect(await createItems(items("a"), async () => ({ ok: true, value: 7 }))).toEqual({ kind: "all", created: [{ item: items("a")[0]!, number: 7 }] });
+  const one = await createItems(items("a"), { create: async () => ({ ok: true, value: 7 }), created: async () => {} });
+  expect(one).toEqual({ kind: "all", created: [{ item: items("a")[0]!, number: 7 }] });
 });
 
 test("after a /create, the screen and the coach hear what was created, with numbers", () => {
   const [a, b] = items("a", "b");
-  expect(createdNews(repo, { kind: "all", created: [{ item: a!, number: 3 }, { item: b!, number: 4 }] })).toEqual({
+  expect(createdNews(repo, { kind: "all", created: [{ item: a!, number: 3 }, { item: b!, number: 4 }] }, { file: "kept" })).toEqual({
     screen: [{ kind: "note", text: 'Created in me/honk: milestone #3 "a" and milestone #4 "b".' }],
     coach: 'The developer typed /create: remex created milestone #3 "a" and milestone #4 "b" in me/honk.',
   });
@@ -131,7 +137,8 @@ test("after a /create, the screen and the coach hear what was created, with numb
 
 test("after a /create that stopped, the coach gets only the HTTP status of the error", () => {
   const [a, b, c] = items("a", "b", "c");
-  const news = createdNews(repo, { kind: "stopped", created: [{ item: a!, number: 3 }], error: "gh: Validation Failed (HTTP 422)", rest: [b!, c!] });
+  const stopped = { kind: "stopped" as const, created: [{ item: a!, number: 3 }], error: "gh: Validation Failed (HTTP 422)", rest: [b!, c!] as [typeof b & {}, typeof c & {}] };
+  const news = createdNews(repo, stopped, { file: "kept" });
   expect(news.screen).toEqual([
     { kind: "note", text: 'Created in me/honk: milestone #3 "a".' },
     { kind: "error", text: 'cannot create milestone "b" in me/honk: gh: Validation Failed (HTTP 422)' },
@@ -140,10 +147,21 @@ test("after a /create that stopped, the coach gets only the HTTP status of the e
   expect(news.coach).toBe(
     'The developer typed /create: remex created milestone #3 "a" in me/honk, and could not create milestone "b" (HTTP 422). The proposal file now holds only what was not created.',
   );
-  const none = createdNews(repo, { kind: "stopped", created: [], error: "error connecting to api.github.com", rest: [b!] });
+  const none = createdNews(repo, { kind: "stopped", created: [], error: "error connecting to api.github.com", rest: [b!] }, { file: "kept" });
   expect(none.screen).toEqual([
     { kind: "error", text: 'cannot create milestone "b" in me/honk: error connecting to api.github.com' },
     { kind: "note", text: "The proposal keeps it: /create tries again, /drop drops it." },
   ]);
   expect(none.coach).toStartWith('The developer typed /create: remex created nothing in me/honk, and could not create milestone "b".');
+
+  // The coach wrote a new proposal meanwhile: remex left it, so it does not hold what was not created.
+  const replaced = createdNews(repo, stopped, { file: "replaced" });
+  expect(replaced.screen.at(-1)).toEqual({
+    kind: "note",
+    text: "The proposal changed meanwhile, so it does not keep what was not created: remex left the new one as it is.",
+  });
+  expect(replaced.coach).toEndWith("You wrote a new proposal meanwhile, and remex left it as it is: what was not created is not in it.");
+  expect(createdNews(repo, { kind: "all", created: [{ item: a!, number: 3 }] }, { file: "replaced" }).coach).toBe(
+    'The developer typed /create: remex created milestone #3 "a" in me/honk. You wrote a new proposal meanwhile, and remex left it as it is.',
+  );
 });

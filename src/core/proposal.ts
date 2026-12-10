@@ -170,13 +170,21 @@ type CreateOutcome =
   /** `rest` starts with the item that failed: what the proposal still holds. */
   | { kind: "stopped"; created: Created[]; error: string; rest: [ProposalItem, ...ProposalItem[]] };
 
-/** Creates the items in order, with `create`, and stops at the first one that fails. */
-export async function createItems(items: readonly ProposalItem[], create: (item: ProposalItem) => Promise<Read<number>>): Promise<CreateOutcome> {
+/**
+ * Creates the items in order, with `create`, and stops at the first one that
+ * fails. After each item it creates, `created` gets the items still to
+ * create, so the proposal file can leave it out at once.
+ */
+export async function createItems(
+  items: readonly ProposalItem[],
+  { create, created: onCreated }: { create: (item: ProposalItem) => Promise<Read<number>>; created: (rest: readonly ProposalItem[]) => Promise<void> },
+): Promise<CreateOutcome> {
   const created: Created[] = [];
   for (const [index, item] of items.entries()) {
     const result = await create(item);
     if (!result.ok) return { kind: "stopped", created, error: result.error, rest: [item, ...items.slice(index + 1)] };
     created.push({ item, number: result.value });
+    await onCreated(items.slice(index + 1));
   }
   return { kind: "all", created };
 }
@@ -195,7 +203,9 @@ type ScreenLine = { kind: "note" | "error"; text: string };
 
 /**
  * What remex says on screen, and what the coach hears with the next message,
- * after a /create in `repo`:
+ * after a /create in `repo`. `file` says whether the proposal file still
+ * holds what remex left in it, or a new proposal the coach wrote meanwhile,
+ * which remex left as it is:
  *
  *   screen: 'Created in plumarius/remex: milestone #3 "v0.2: export".'
  *   coach:  'The developer typed /create: remex created milestone #3 "v0.2: export" in plumarius/remex.'
@@ -203,13 +213,24 @@ type ScreenLine = { kind: "note" | "error"; text: string };
  * gh's whole error goes on screen. The coach gets only its HTTP status: the
  * message can hold text from GitHub's answer.
  */
-export function createdNews(repo: RepoSlug, outcome: CreateOutcome): { screen: ScreenLine[]; coach: string } {
+export function createdNews(
+  repo: RepoSlug,
+  outcome: CreateOutcome,
+  { file }: { file: "kept" | "replaced" },
+): { screen: ScreenLine[]; coach: string } {
   const { created } = outcome;
   const made = created.length === 0 ? null : createdLines(created);
   const createdNote: ScreenLine[] = made === null ? [] : [{ kind: "note", text: `Created in ${repo}: ${made}.` }];
+  const replaced = file === "replaced";
   switch (outcome.kind) {
     case "all":
-      return { screen: createdNote, coach: `The developer typed /create: remex created ${made} in ${repo}.` };
+      return {
+        screen: createdNote,
+        coach: [
+          `The developer typed /create: remex created ${made} in ${repo}.`,
+          ...(replaced ? ["You wrote a new proposal meanwhile, and remex left it as it is."] : []),
+        ].join(" "),
+      };
     case "stopped": {
       const failed = itemLine(outcome.rest[0]);
       const status = httpStatus(outcome.error);
@@ -218,15 +239,19 @@ export function createdNews(repo: RepoSlug, outcome: CreateOutcome): { screen: S
         screen: [
           ...createdNote,
           { kind: "error", text: `cannot create ${failed} in ${repo}: ${outcome.error}` },
-          {
-            kind: "note",
-            text: `The proposal keeps ${one ? "it" : `the ${outcome.rest.length} items not created`}: /create tries again, /drop drops ${one ? "it" : "them"}.`,
-          },
+          replaced
+            ? { kind: "note", text: "The proposal changed meanwhile, so it does not keep what was not created: remex left the new one as it is." }
+            : {
+                kind: "note",
+                text: `The proposal keeps ${one ? "it" : `the ${outcome.rest.length} items not created`}: /create tries again, /drop drops ${one ? "it" : "them"}.`,
+              },
         ],
         coach: [
           `The developer typed /create: remex ${made === null ? "created nothing" : `created ${made}`} in ${repo},`,
           `and could not create ${failed}${status === null ? "" : ` (${status})`}.`,
-          `The proposal file now holds only what was not created.`,
+          replaced
+            ? "You wrote a new proposal meanwhile, and remex left it as it is: what was not created is not in it."
+            : "The proposal file now holds only what was not created.",
         ].join(" "),
       };
     }
