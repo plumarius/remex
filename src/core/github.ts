@@ -358,7 +358,7 @@ export interface MergedPr {
 
 export type DayWorkResult = { ok: true; work: DayWork } | { ok: false; error: string };
 
-/** The most pull requests one read counts. A day with more says "100 or more". */
+/** The most pull requests one read lists. A day with more still has its full count. */
 const MAX_MERGED = 100;
 
 /**
