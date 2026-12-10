@@ -246,8 +246,8 @@ function parsePulls(data: unknown): OpenPulls | null {
 
 /** The most open issues of a milestone the coach sees, the oldest ones. */
 const MAX_ISSUES = 15;
-/** The most labels read per issue, by name. */
-const MAX_LABELS = 10;
+/** The most labels read per issue: the most one GraphQL page gives, so in practice all of them. */
+const MAX_LABELS = 100;
 
 /**
  * The oldest open issues of one milestone. A milestone's issues hold no pull

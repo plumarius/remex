@@ -152,11 +152,12 @@ export class Remex {
   /** The error of the last read of the recent focus, already in the chat, or null when it worked. */
   #focusError: string | null = null;
   /**
-   * The project whose list of open issues the coach has, or null for none.
-   * The coach keeps its conversation all day, so the list goes again only
-   * after a switch to another project, or after a read that failed.
+   * The list of open issues the coach got last, from issuesList, or null for
+   * none since remex started. The coach keeps its conversation all day, so a
+   * message carries the current project's list only when it differs: after a
+   * switch to another project, or after a refresh that changed it.
    */
-  #issuesHeard: ProjectName | null = null;
+  #issuesHeard: string | null = null;
 
   /**
    * Builds remex with today's conversation so far in the chat, then the start
@@ -188,8 +189,6 @@ export class Remex {
     }
     const remex = new Remex(host, startup, earlier, { history, saved, returning });
     await remex.#restorePomodoro();
-    // A start on a day already open: the coach got the list in the opening.
-    remex.#issuesHeard = remex.#state.current;
     return remex;
   }
 
@@ -325,19 +324,18 @@ export class Remex {
       if (isNew) {
         const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };
         const leftOpen = await this.#leftOpen(day);
-        const issues = this.#state.issues.get(current);
+        const issues = issuesList(current, this.#state.issues.get(current));
         const result = await this.#coachTurn({
           kind: "opening",
           at,
           facts,
-          issues: issuesList(current, issues),
+          issues,
           lastDay: await coach.lastDayFile(day),
           destination,
           leftOpen,
         });
         if (result.ok) {
-          // A list that could not be read goes again with the next message.
-          this.#issuesHeard = issues?.ok ? current : null;
+          this.#issuesHeard = issues;
           await coach.setDayStatus(day, "open");
         }
         // Offered once: a yes closes it in its file, a no ends it.
@@ -358,12 +356,14 @@ export class Remex {
     const talk = (async () => {
       await this.#greet();
       const facts = await this.#factsBlock(dayOf(at));
-      // The current project's list goes once after a switch to it.
       const { current } = this.#state;
-      const issues = current === null || current === this.#issuesHeard ? undefined : this.#state.issues.get(current);
-      const list = current === null ? null : issuesList(current, issues);
-      const result = await this.#coachTurn({ kind: "you", text, at, facts, issues: list });
-      if (result.ok && issues?.ok) this.#issuesHeard = current;
+      const list = current === null ? null : issuesList(current, this.#state.issues.get(current));
+      const issues = list === this.#issuesHeard ? null : list;
+      // Marked at once, so a line typed during this turn does not send it again.
+      if (issues !== null) this.#issuesHeard = issues;
+      const result = await this.#coachTurn({ kind: "you", text, at, facts, issues });
+      // A list the coach did not get goes with the next message.
+      if (!result.ok && issues !== null && this.#issuesHeard === issues) this.#issuesHeard = null;
     })();
     // Counted at once, though its turn starts after the greeting: a /close
     // typed right after it must wait for it.

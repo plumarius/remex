@@ -15,7 +15,8 @@ import type { ProjectName } from "./config.ts";
 export type Message =
   /**
    * A line the user typed. `issues` is the current project's list from
-   * issuesList, the first time after a switch to it; otherwise null.
+   * issuesList when it differs from the list the coach got last, such as
+   * after a switch to another project; otherwise null.
    */
   | { kind: "you"; text: string; at: Date; facts: string; issues: string | null }
   /**
