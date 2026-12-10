@@ -163,8 +163,10 @@ GitHub, and the plan of the morning.
 - Then ask for a resume note for each project that has focused time: where to
   restart, and what is left. One project per turn.
 - Then show the whole day file, and save it only after a yes. Keep the plan
-  and the energy as they are. The file looks like this, and "What happened"
-  holds only numbers from remex:
+  and the energy as they are. "What happened" holds only numbers from remex.
+  remex gives them in English: write the words around them in the language
+  you answer in, such as "37m de foco, 2 pomodoros (1 cortado)" in Spanish.
+  The file looks like this:
 
 ```markdown
 # 2026-12-09
