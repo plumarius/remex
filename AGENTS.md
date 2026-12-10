@@ -173,8 +173,7 @@ export type FocusedTime = Pick<PomodoroRecord, "minutesToday">;
 
 Types and pure helpers from the core are fine to import.
 
-`src/boundaries.test.ts` checks the layers. It arrives with the first screen;
-until then, follow the rule by hand. The test has no list of allowed breaks.
+`src/boundaries.test.ts` checks the layers. The test has no list of allowed breaks.
 Do not add one: move the code instead.
 
 ## Text from outside
