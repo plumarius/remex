@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { appendFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Day } from "../shared/day.ts";
 import type { Attempt, AttemptInput, Claude } from "./claude.ts";
 import { Coach } from "./coach.ts";
+import type { Message } from "./coachMessages.ts";
 
 const DAY = "2026-12-09" as Day;
 /** 09:10 local time on DAY. */
@@ -27,15 +28,16 @@ const answer = (text: string) => (input: AttemptInput): Attempt => {
   return { ok: true, text };
 };
 
+const you = (text: string): Message => ({ kind: "you", text, at: AT, facts: "honk | no milestone" });
+
 async function newCoach(claude: Claude) {
   const dir = await mkdtemp(join(tmpdir(), "remex-coach-"));
   let id = 0;
   const coach = new Coach({ dir, claude, newId: () => `session-${++id}` });
-  const turn = (text: string, signal = new AbortController().signal) => {
+  const turn = (text: string, signal = new AbortController().signal, message: Message = you(text)) => {
     const texts: string[] = [];
     const result = coach.turn({
-      day: DAY,
-      said: { text, at: AT },
+      message,
       onText: (t) => texts.push(t),
       onReset: () => texts.push("<reset>"),
       signal,
@@ -51,7 +53,7 @@ test("a normal turn streams the answer and starts the day's session", async () =
   const { result, texts } = await turn("hi");
   expect(result).toEqual({ ok: true, text: "Morning." });
   expect(texts).toEqual(["Morning."]);
-  expect(claude.calls[0]).toMatchObject({ sessionId: "session-1", session: "new", prompt: "[09:10] hi" });
+  expect(claude.calls[0]).toMatchObject({ sessionId: "session-1", session: "new", prompt: "Facts from remex:\nhonk | no milestone\n\n[09:10] hi" });
   expect(JSON.parse(await readFile(join(dir, "sessions.json"), "utf8"))).toEqual({ [DAY]: "session-1" });
 });
 
@@ -153,4 +155,29 @@ test("a sessions.json that does not parse starts a new session, and the coach st
   await writeFile(join(dir, "sessions.json"), '{"2026-12-09": "ab');
   expect((await turn("hi")).result).toEqual({ ok: true, text: "fresh" });
   expect(claude.calls[0]).toMatchObject({ session: "new" });
+});
+
+test("an opening keeps only the coach's side in the transcript", async () => {
+  const { turn, coach } = await newCoach(fakeClaude([answer("Morning.")]));
+  await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", lastDay: null });
+  expect(await coach.transcript(DAY)).toEqual([expect.objectContaining({ from: "coach", text: "Morning." })]);
+});
+
+test("the newest day file before today, from the days folder", async () => {
+  const { coach, dir } = await newCoach(fakeClaude([]));
+  expect(await coach.lastDayFile(DAY)).toBeNull();
+  await mkdir(join(dir, "days"));
+  for (const name of ["2026-12-01.md", "2026-12-07.md", "2026-12-09.md", "2026-12-10.md", "notes.md"]) {
+    await writeFile(join(dir, "days", name), "");
+  }
+  expect(await coach.lastDayFile(DAY)).toBe("days/2026-12-07.md");
+});
+
+test("a day is new until its status is set, and the status survives a new Coach", async () => {
+  const { coach, dir } = await newCoach(fakeClaude([]));
+  expect(await coach.dayStatus(DAY)).toBe("new");
+  await coach.setDayStatus(DAY, "open");
+  const again = new Coach({ dir, claude: fakeClaude([]) });
+  expect(await again.dayStatus(DAY)).toBe("open");
+  expect(await again.dayStatus("2026-12-10" as Day)).toBe("new");
 });

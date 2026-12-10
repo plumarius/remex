@@ -1,10 +1,12 @@
 // The coach's side of a day: one Claude session per remex day, resumed on
 // each turn, and the day's transcript. Built after scribe's app/session.ts.
 
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { clockTime, type Day } from "../shared/day.ts";
+import { type Day, dayOf } from "../shared/day.ts";
 import type { Attempt, Claude } from "./claude.ts";
+import { type Message, promptFor } from "./coachMessages.ts";
+import { type DayStatus, lastDayBefore } from "./days.ts";
 
 /** One message of a day's transcript. */
 export interface TranscriptEntry {
@@ -15,12 +17,6 @@ export interface TranscriptEntry {
 }
 
 export type TurnResult = { ok: true; text: string } | { ok: false; error: string };
-
-/** What the user said, and when. */
-export interface Said {
-  text: string;
-  at: Date;
-}
 
 export class Coach {
   /** REMEX_DIR: the coach's files live here. */
@@ -37,13 +33,12 @@ export class Coach {
   }
 
   /**
-   * Sends what the user said to the coach, in the session of `day`, and
-   * streams the answer to `onText`. The coach gets the time first, such as
-   * "[09:10] hi"; the transcript keeps "hi".
+   * Sends `message` to the coach, in the session of its day, and streams the
+   * answer to `onText`. The transcript keeps what the user typed, without
+   * the facts and the time stamp that go with it.
    */
   turn(input: {
-    day: Day;
-    said: Said;
+    message: Message;
     onText: (text: string) => void;
     onReset: () => void;
     signal: AbortSignal;
@@ -53,8 +48,9 @@ export class Coach {
     return result;
   }
 
-  async #turn({ day, said, onText, onReset, signal }: Parameters<Coach["turn"]>[0]): Promise<TurnResult> {
-    const prompt = `[${clockTime(said.at)}] ${said.text}`;
+  async #turn({ message, onText, onReset, signal }: Parameters<Coach["turn"]>[0]): Promise<TurnResult> {
+    const day = dayOf(message.at);
+    const prompt = promptFor(message);
     const sessions = await this.#readSessions();
     const known = sessions[day];
     const attempt = (sessionId: string, session: "resume" | "new") =>
@@ -70,14 +66,15 @@ export class Coach {
       result = await attempt(sessionId, "new");
     }
 
-    const you: TranscriptEntry = { from: "you", text: said.text, at: said.at.toISOString() };
+    const you: TranscriptEntry[] =
+      message.kind === "you" ? [{ from: "you", text: message.text, at: message.at.toISOString() }] : [];
     if (!result.ok) {
       // The session may hold the user's line even so: keep it in the transcript too.
-      await this.#append(day, [you]);
+      await this.#append(day, you);
       return { ok: false, error: result.error };
     }
     if (sessionId !== known) await this.#writeSessions({ ...sessions, [day]: sessionId });
-    await this.#append(day, [you, { from: "coach", text: result.text, at: new Date().toISOString() }]);
+    await this.#append(day, [...you, { from: "coach", text: result.text, at: new Date().toISOString() }]);
     return { ok: true, text: result.text };
   }
 
@@ -95,6 +92,33 @@ export class Coach {
     });
   }
 
+  /** The newest day file before `day`, such as "days/2026-12-08.md", or null. */
+  async lastDayFile(day: Day): Promise<string | null> {
+    let names: string[];
+    try {
+      names = await readdir(join(this.#dir, "days"));
+    } catch (err) {
+      // No days folder yet, or a file in its place: no day to read.
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return null;
+      throw err;
+    }
+    return lastDayBefore(names, day);
+  }
+
+  /** Where `day` stands. */
+  async dayStatus(day: Day): Promise<DayStatus> {
+    return (await this.#readStatus())[day] ?? "new";
+  }
+
+  async setDayStatus(day: Day, status: DayStatus): Promise<void> {
+    await writeJson(join(this.#dir, "status.json"), { ...(await this.#readStatus()), [day]: status });
+  }
+
+  async #readStatus(): Promise<Record<string, DayStatus>> {
+    return readJson(join(this.#dir, "status.json"));
+  }
+
   #transcriptFile(day: Day): string {
     return join(this.#dir, "transcripts", `${day}.jsonl`);
   }
@@ -104,23 +128,11 @@ export class Coach {
   }
 
   async #readSessions(): Promise<Record<string, string>> {
-    const text = await readIfThere(this.#sessionsFile());
-    if (text === null) return {};
-    try {
-      return JSON.parse(text);
-    } catch {
-      // Only a hand edit can break the file (writes go through a rename).
-      // The coach then starts a new session: it loses the day's context,
-      // but it still answers.
-      return {};
-    }
+    return readJson(this.#sessionsFile());
   }
 
   async #writeSessions(sessions: Record<string, string>): Promise<void> {
-    // Write a new file, then rename it: a quit halfway never leaves half a file.
-    const next = `${this.#sessionsFile()}.next`;
-    await writeFile(next, `${JSON.stringify(sessions, null, 2)}\n`);
-    await rename(next, this.#sessionsFile());
+    await writeJson(this.#sessionsFile(), sessions);
   }
 
   async #append(day: Day, entries: TranscriptEntry[]): Promise<void> {
@@ -137,4 +149,25 @@ async function readIfThere(file: string): Promise<string | null> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
   }
+}
+
+/**
+ * The object in a JSON file of remex's own, or {} when there is none. Only a
+ * hand edit can break such a file (writes go through a rename), and {} keeps
+ * the coach working: it loses the day's session or status, and still answers.
+ */
+async function readJson<T>(file: string): Promise<Record<string, T>> {
+  const text = await readIfThere(file);
+  if (text === null) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
+/** Writes a new file, then renames it: a quit halfway never leaves half a file. */
+async function writeJson(file: string, value: unknown): Promise<void> {
+  await writeFile(`${file}.next`, `${JSON.stringify(value, null, 2)}\n`);
+  await rename(`${file}.next`, file);
 }

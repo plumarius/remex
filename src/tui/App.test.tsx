@@ -188,7 +188,7 @@ test("a typed line goes to the coach with its time, and the answer shows in the 
   const host = testHost();
   const app = await renderApp({ host });
   const screen = await app.type("hello coach");
-  expect(host.said).toEqual([{ text: "hello coach", at: TEST_NOW }]);
+  expect(host.messages).toEqual([{ kind: "you", text: "hello coach", at: TEST_NOW, facts: "No projects in the config." }]);
   expect(screen).toMatch(/you\s+hello coach/);
   expect(screen).toMatch(/coach\s+heard: hello coach/);
 });
@@ -245,7 +245,7 @@ test("quitting during a turn stops it, with no error line", async () => {
 
 test("today's conversation so far shows on start", async () => {
   const host = testHost();
-  host.transcript = [
+  host.transcripts["2026-12-09"] = [
     { from: "you", text: "morning", at: "2026-12-09T09:10:00.000Z" },
     { from: "coach", text: "Morning. The milestone is due in 7 days.", at: "2026-12-09T09:10:05.000Z" },
   ];

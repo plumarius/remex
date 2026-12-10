@@ -1,7 +1,9 @@
 // A Host for tests: a fixed clock, GitHub facts from a table, and a coach that
-// says back what it heard.
+// says back what it got.
 
-import type { Said, TranscriptEntry } from "./coach.ts";
+import type { TranscriptEntry } from "./coach.ts";
+import type { Message } from "./coachMessages.ts";
+import type { DayStatus } from "./days.ts";
 import type { FactsResult } from "./facts.ts";
 import type { Host } from "./remex.ts";
 
@@ -10,25 +12,38 @@ export const TEST_NOW = new Date(2026, 11, 9, 10, 40);
 
 export function testHost(
   facts: Record<string, FactsResult> = {},
-): Host & { now: Date; said: Said[]; transcript: TranscriptEntry[] } {
+): Host & {
+  now: Date;
+  messages: Message[];
+  transcripts: Record<string, TranscriptEntry[]>;
+  statuses: Record<string, DayStatus>;
+} {
   const host = {
     now: TEST_NOW,
-    /** Each line the coach got. */
-    said: [] as Said[],
-    /** What coach.transcript() reads for any day. */
-    transcript: [] as TranscriptEntry[],
+    /** Each message the coach got. */
+    messages: [] as Message[],
+    /** What coach.transcript(day) reads, by day. */
+    transcripts: {} as Record<string, TranscriptEntry[]>,
+    /** Where each day stands; a day not in it is new. */
+    statuses: {} as Record<string, DayStatus>,
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
     coach: {
-      // Streams "heard: <text>" in two pieces.
-      turn: async ({ said, onText }: { said: Said; onText: (text: string) => void }) => {
-        host.said.push(said);
-        onText("heard: ");
-        onText(said.text);
-        return { ok: true as const, text: `heard: ${said.text}` };
+      // Streams "heard: <text>" in two pieces, or the kind of an opening.
+      turn: async ({ message, onText }: { message: Message; onText: (text: string) => void }) => {
+        host.messages.push(message);
+        const answer = message.kind === "you" ? `heard: ${message.text}` : `(${message.kind})`;
+        onText(answer.slice(0, 3));
+        onText(answer.slice(3));
+        return { ok: true as const, text: answer };
       },
-      transcript: async () => host.transcript,
+      transcript: async (day: string) => host.transcripts[day] ?? [],
+      dayStatus: async (day: string) => host.statuses[day] ?? "new",
+      setDayStatus: async (day: string, status: DayStatus) => {
+        host.statuses[day] = status;
+      },
+      lastDayFile: async () => null,
     },
   };
   return host;
