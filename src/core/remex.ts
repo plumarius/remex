@@ -3,7 +3,7 @@
 
 import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
 import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
-import type { Coach, TurnResult } from "./coach.ts";
+import { type Coach, isReturn, type TurnResult } from "./coach.ts";
 import { factsBlock, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
@@ -243,8 +243,8 @@ export class Remex {
 
   /**
    * Reads the facts, then the coach speaks first: the opening of the day, or
-   * a short welcome back when the day is already open. A line typed in the
-   * meantime waits for it.
+   * a short welcome back when the developer comes back to a day already open
+   * (see isReturn). A line typed in the meantime waits for it.
    */
   open(): Promise<void> {
     return this.#greet({ first: () => this.refreshFacts(), atStart: true });
@@ -265,8 +265,8 @@ export class Remex {
       const at = this.#host.clock.now();
       const day = dayOf(at);
       const isNew = (await coach.dayStatus(day)) === "new";
-      // Before a typed line on a day already open, there is nothing to send.
-      if (!isNew && !atStart) return;
+      // On a day already open, only a start after time away gets a welcome back.
+      if (!isNew && !(atStart && isReturn(await coach.transcript(day), at))) return;
       const facts = await this.#factsBlock(day);
       if (isNew) {
         const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };

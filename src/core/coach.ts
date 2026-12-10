@@ -14,6 +14,24 @@ export interface TranscriptEntry {
   text: string;
   /** When it was said, as an ISO time. */
   at: string;
+  /** Set on a coach line that it said first, an opening or a welcome back. */
+  greeting?: true;
+}
+
+/** How long the developer stays away before a start gets a welcome back. */
+export const RETURN_GAP_MS = 5 * 60 * 1000;
+
+/**
+ * Whether a start on a day already open gets a welcome back: the developer
+ * wrote today, the last line is not the coach's own question still waiting
+ * for an answer, and the last line is at least 5 minutes old, so a quick
+ * restart is not a return. The same rule as scribe's opening().
+ */
+export function isReturn(transcript: readonly TranscriptEntry[], now: Date): boolean {
+  const last = transcript.at(-1);
+  if (last === undefined || last.greeting) return false;
+  if (!transcript.some((entry) => entry.from === "you")) return false;
+  return now.getTime() - Date.parse(last.at) >= RETURN_GAP_MS;
 }
 
 export type TurnResult = { ok: true; text: string } | { ok: false; error: string };
@@ -74,7 +92,8 @@ export class Coach {
       return { ok: false, error: result.error };
     }
     if (sessionId !== known) await this.#writeSessions({ ...sessions, [day]: sessionId });
-    await this.#append(day, [...you, { from: "coach", text: result.text, at: new Date().toISOString() }]);
+    const greeting = message.kind === "opening" || message.kind === "welcome back" ? { greeting: true as const } : {};
+    await this.#append(day, [...you, { from: "coach", text: result.text, at: new Date().toISOString(), ...greeting }]);
     return { ok: true, text: result.text };
   }
 

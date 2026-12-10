@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Day } from "../shared/day.ts";
 import type { Attempt, AttemptInput, Claude } from "./claude.ts";
-import { Coach } from "./coach.ts";
+import { Coach, isReturn, type TranscriptEntry } from "./coach.ts";
 import type { Destination, Message } from "./coachMessages.ts";
 import type { ProjectName } from "./config.ts";
 
@@ -120,6 +120,8 @@ test("the transcript keeps both sides of each turn", async () => {
     { from: "you", text: "hi", at: AT.toISOString() },
     expect.objectContaining({ from: "coach", text: "Morning." }),
   ]);
+  // A reply to the developer is not a greeting.
+  expect((await coach.transcript(DAY))[1]?.greeting).toBeUndefined();
 });
 
 test("a failure before any text that is not a missing session keeps the session", async () => {
@@ -162,7 +164,34 @@ test("a sessions.json that does not parse starts a new session, and the coach st
 test("an opening keeps only the coach's side in the transcript", async () => {
   const { turn, coach } = await newCoach(fakeClaude([answer("Morning.")]));
   await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", lastDay: null, destination: NO_FILE, leftOpen: null });
-  expect(await coach.transcript(DAY)).toEqual([expect.objectContaining({ from: "coach", text: "Morning." })]);
+  expect(await coach.transcript(DAY)).toEqual([expect.objectContaining({ from: "coach", text: "Morning.", greeting: true })]);
+});
+
+test("a welcome back is marked as a greeting in the transcript", async () => {
+  const { turn, coach } = await newCoach(fakeClaude([answer("Welcome back.")]));
+  await turn("", undefined, { kind: "welcome back", at: AT, facts: "honk | no milestone" });
+  expect(await coach.transcript(DAY)).toEqual([expect.objectContaining({ from: "coach", greeting: true })]);
+});
+
+test("a start is a return only after the developer wrote, got an answer, and stayed away 5 minutes", () => {
+  const line = (from: "you" | "coach", minute: number, greeting?: true): TranscriptEntry => ({
+    from,
+    text: "",
+    at: new Date(2026, 11, 9, 9, minute).toISOString(),
+    ...(greeting ? { greeting } : {}),
+  });
+  const at = (minute: number) => new Date(2026, 11, 9, 9, minute);
+  const talked = [line("coach", 0, true), line("you", 1), line("coach", 1)];
+  expect(isReturn(talked, at(6))).toBe(true);
+  // A restart within 5 minutes of the last line.
+  expect(isReturn(talked, at(5))).toBe(false);
+  // The coach's welcome back still waits for its answer.
+  expect(isReturn([...talked, line("coach", 10, true)], at(30))).toBe(false);
+  // Only the opening: the developer has not written today.
+  expect(isReturn([line("coach", 0, true)], at(30))).toBe(false);
+  expect(isReturn([], at(30))).toBe(false);
+  // A line of the developer's that got no answer, such as after a failed turn.
+  expect(isReturn([line("coach", 0, true), line("you", 1)], at(30))).toBe(true);
 });
 
 test("the newest day file before today, from the days folder", async () => {
