@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { type Day, dayOf } from "../shared/day.ts";
 import type { Attempt, Claude } from "./claude.ts";
 import { type Message, promptFor } from "./coachMessages.ts";
-import { type DayStatus, lastDayBefore } from "./days.ts";
+import { type DayStatus, lastDayBefore } from "./files.ts";
 
 /** One message of a day's transcript. */
 export interface TranscriptEntry {
@@ -104,6 +104,11 @@ export class Coach {
       throw err;
     }
     return lastDayBefore(names, day);
+  }
+
+  /** Whether the file `path`, relative to REMEX_DIR, exists, such as "projects/honk.md". */
+  async hasFile(path: string): Promise<boolean> {
+    return Bun.file(join(this.#dir, path)).exists();
   }
 
   /** Where `day` stands. */

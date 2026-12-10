@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
-import { factsBlock, promptFor } from "./coachMessages.ts";
+import { type Destination, factsBlock, promptFor } from "./coachMessages.ts";
 import type { ProjectName } from "./config.ts";
 import type { FactsState } from "./facts.ts";
 import type { ProjectView } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 
 const TODAY = "2026-12-09" as Day;
+const NO_FILE: Destination = { project: "honk" as ProjectName, exists: false };
 const AT = new Date(2026, 11, 9, 10, 40);
 const name = (text: string) => text as ProjectName;
 const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", repo: `me/${text}` as RepoSlug } });
@@ -81,14 +82,14 @@ test("a typed line ends the prompt, after the facts", () => {
 });
 
 test("the opening asks for the plan and names the files to read", () => {
-  const prompt = promptFor({ kind: "opening", at: AT, facts: "honk | no milestone", lastDay: "days/2026-12-08.md" });
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "honk | no milestone", lastDay: "days/2026-12-08.md", destination: NO_FILE });
   expect(prompt).toStartWith("[10:40] remex started. This is the first start of the day 2026-12-09.\n\nFacts from remex:\nhonk | no milestone");
   expect(prompt).toContain("First read context.md and days/2026-12-08.md, if they exist.");
   expect(prompt).toContain('save it under "## Plan" in days/2026-12-09.md.');
 });
 
 test("on the first day there is no day file to read", () => {
-  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: null });
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: null, destination: NO_FILE });
   expect(prompt).toContain("First read context.md, if it exists.");
 });
 
@@ -96,4 +97,19 @@ test("a later start gets a welcome back, not a new opening", () => {
   const prompt = promptFor({ kind: "welcome back", at: AT, facts: "honk | no milestone" });
   expect(prompt).toContain("Welcome the developer back in at most 2 short sentences");
   expect(prompt).not.toContain("## Plan");
+});
+
+test("with no destination file, the opening offers to define it once the plan is saved", () => {
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: null, destination: NO_FILE });
+  expect(prompt).toContain("honk has no projects/honk.md yet. Once the plan is saved, offer to define where honk is going, as described in your rules. Make the offer in one sentence.");
+  expect(prompt).toContain('If the developer says "not now", do not offer it again today.');
+  expect(prompt).not.toContain("First read context.md and projects/honk.md");
+});
+
+test("with a destination file, the opening reads it and sets ideas against it", () => {
+  const destination = { ...NO_FILE, exists: true };
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: "days/2026-12-08.md", destination });
+  expect(prompt).toContain("First read context.md, days/2026-12-08.md and projects/honk.md, if they exist.");
+  expect(prompt).toContain("projects/honk.md says where honk is going. Set new ideas against it today.");
+  expect(prompt).not.toContain("offer to define");
 });

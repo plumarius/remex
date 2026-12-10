@@ -4,7 +4,7 @@
 // Every number the coach uses comes from here: the model never counts.
 
 import { clockTime, type Day, dayOf } from "../shared/day.ts";
-import { dayFile } from "./days.ts";
+import { dayFile, projectFile } from "./files.ts";
 import { ageLine, dueLine, type FactsState, progressLine } from "./facts.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
@@ -17,9 +17,15 @@ export type Message =
    * The first start of remex on a day: the coach speaks first. `lastDay` is
    * the newest day file before it, such as "days/2026-12-08.md".
    */
-  | { kind: "opening"; at: Date; facts: string; lastDay: string | null }
+  | { kind: "opening"; at: Date; facts: string; lastDay: string | null; destination: Destination }
   /** A later start on the same day. */
   | { kind: "welcome back"; at: Date; facts: string };
+
+/** The first project, and whether its destination file exists yet. */
+export interface Destination {
+  project: ProjectName;
+  exists: boolean;
+}
 
 /**
  * One line per project, in the order of the config:
@@ -67,14 +73,23 @@ export function promptFor(message: Message): string {
       return `${facts}\n\n${time} ${message.text}`;
     case "opening": {
       const day = dayOf(message.at);
-      const read = ["context.md", ...(message.lastDay === null ? [] : [message.lastDay])];
+      const { destination } = message;
+      const file = projectFile(destination.project);
+      const read = [
+        "context.md",
+        ...(message.lastDay === null ? [] : [message.lastDay]),
+        ...(destination.exists ? [file] : []),
+      ];
       return [
         `${time} remex started. This is the first start of the day ${day}.`,
         facts,
-        `Open the day. First read ${read.join(" and ")}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
+        `Open the day. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
         "Then say 2 to 4 sentences: one concrete fact about the first project, one line for each other project, and one question: what does the developer want done by the end of today?",
         "When a project's facts could not be read, say so in plain words, with no numbers for it.",
         `The developer's answer is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
+        destination.exists
+          ? `${file} says where ${destination.project} is going. Set new ideas against it today.`
+          : `${destination.project} has no ${file} yet. Once the plan is saved, offer to define where ${destination.project} is going, as described in your rules. Make the offer in one sentence. If the developer says "not now", do not offer it again today.`,
       ].join("\n\n");
     }
     case "welcome back":
@@ -86,4 +101,9 @@ export function promptFor(message: Message): string {
     default:
       return message satisfies never;
   }
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(items: readonly string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }

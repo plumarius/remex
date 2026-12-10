@@ -82,7 +82,14 @@ export function parseConfig(text: string, { file, home }: { file: string; home: 
     if (path === "") return invalid(`project '${name}' has no 'path'`);
     // A relative path would depend on the folder remex starts in.
     if (!isAbsolute(path)) return invalid(`project '${name}' needs a full 'path', such as '~/code/${name}'`);
-    if (projects.some((p) => p.name === name)) return invalid(`two projects are named '${name}'`);
+    // The name is part of a file name, such as projects/honk.md.
+    if (/[/\\]/.test(name) || name === "." || name === "..") {
+      return invalid(`project '${name}' needs a plain 'name', without '/' or '\\', such as 'honk'`);
+    }
+    // macOS file names ignore case, so "Honk" and "honk" would share a file.
+    if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+      return invalid(`two projects are named '${name}'`);
+    }
     projects.push({ name: name as ProjectName, path });
   }
   const { model = DEFAULT_MODEL } = data;

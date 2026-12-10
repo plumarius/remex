@@ -4,6 +4,7 @@
 import { type Clock, type Day, dayOf } from "../shared/day.ts";
 import type { Coach, TurnResult } from "./coach.ts";
 import { factsBlock, type Message } from "./coachMessages.ts";
+import { projectFile } from "./files.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type ProjectName } from "./config.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
@@ -57,7 +58,7 @@ export interface Host {
   quit(): void;
   /** Reads one repo's facts from GitHub. */
   readFacts(repo: RepoSlug): Promise<FactsResult>;
-  coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile">;
+  coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile">;
   clock: Clock;
 }
 
@@ -162,13 +163,21 @@ export class Remex {
     this.#greeting ??= (async () => {
       await first();
       // Nothing to open with no projects, such as with no config.
-      if (this.#state.projects.length === 0) return;
+      const [firstProject] = this.#state.projects;
+      if (firstProject === undefined) return;
       const coach = this.#host.coach;
       const at = this.#host.clock.now();
       const day = dayOf(at);
       const facts = this.#factsBlock();
       if ((await coach.dayStatus(day)) === "new") {
-        const result = await this.#coachTurn({ kind: "opening", at, facts, lastDay: await coach.lastDayFile(day) });
+        const destination = { project: firstProject.name, exists: await coach.hasFile(projectFile(firstProject.name)) };
+        const result = await this.#coachTurn({
+          kind: "opening",
+          at,
+          facts,
+          lastDay: await coach.lastDayFile(day),
+          destination,
+        });
         if (result.ok) await coach.setDayStatus(day, "open");
       } else if (atStart) {
         await this.#coachTurn({ kind: "welcome back", at, facts });
