@@ -10,14 +10,15 @@
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { type ColorInput, SyntaxStyle, type TextareaRenderable } from "@opentui/core";
 import { memo, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { argsHint, isCommand } from "../core/commands.ts";
+import { argsHint, type Completion, type CompletionSources, completions, isCommand } from "../core/commands.ts";
 import { timerLine } from "../core/pomodoro.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
 import { type HistorySpot, shownLine, step } from "./history.ts";
-import { INPUT_KEYS, pastedText } from "./input.ts";
+import { INPUT_KEYS, inputAction, pastedText } from "./input.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
 import { markdownStyles } from "./markdown.ts";
 import { SIDEBAR_WIDTH, Sidebar } from "./Sidebar.tsx";
+import { CompletionList } from "./CompletionList.tsx";
 import type { Role, Theme } from "./theme.ts";
 
 /** What the screen calls on remex. */
@@ -31,6 +32,7 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
   const { width } = useTerminalDimensions();
   const c = theme.colors;
   const sidebar = width >= SIDEBAR_MIN_COLUMNS;
+  const sources = useMemo(() => ({ projects: state.projects.map((project) => project.name) }), [state.projects]);
 
   useKeyboard((key) => {
     if (key.ctrl && key.name === "c") remex.quit();
@@ -44,6 +46,7 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
           <InputBar
             width={sidebar ? width - SIDEBAR_WIDTH : width}
             history={state.history}
+            sources={sources}
             theme={theme}
             onSubmit={(line) => remex.submit(line)}
           />
@@ -147,15 +150,18 @@ const MAX_INPUT_LINES = 6;
  * The input, under the chat and as wide as it. Long text wraps, and the box
  * grows with it. Enter sends; Shift+Enter, Ctrl+Enter, Alt+Enter and Ctrl+J
  * start a new line (see input.ts). Up and Down move through the sent lines.
+ * Tab completes a command or a project (see completeKey).
  */
 function InputBar({
   width,
   history,
+  sources,
   theme,
   onSubmit,
 }: {
   width: number;
   history: readonly string[];
+  sources: CompletionSources;
   theme: Theme;
   onSubmit: (text: string) => void;
 }) {
@@ -167,6 +173,9 @@ function InputBar({
   const [, cursorMoved] = useReducer((n: number) => n + 1, 0);
   // Where Up and Down are in the sent lines. A ref: moving draws nothing by itself.
   const spot = useRef<HistorySpot>(null);
+  // The Tab list while it is open. A ref, so several keys in a row see each
+  // other's changes; a change draws again through cursorMoved.
+  const choice = useRef<Choice | null>(null);
   const maxLines = Math.max(1, Math.min(MAX_INPUT_LINES, Math.floor(useTerminalDimensions().height / 4)));
   // A line that starts with "/" is a command: the prompt turns to the command
   // color, and a band of light sweeps over it once. The "/" itself says it in words.
@@ -186,6 +195,18 @@ function InputBar({
           <ShimmerText text={PROMPT} center={center} base={promptColor} light={c.text} />
         </strong>
       </text>
+      {choice.current ? (
+        <CompletionList
+          matches={choice.current.matches}
+          selected={choice.current.selected}
+          anchor={INPUT_PADDING + PROMPT.length + choice.current.column}
+          // An absolute child counts from inside the border: -1 is the input's
+          // top border, and -2 the chat's bottom border.
+          above={-2}
+          maxWidth={width - 2}
+          theme={theme}
+        />
+      ) : null}
       <ArgsHint text={text} input={input.current} room={width - 2 * (INPUT_PADDING + 1) - PROMPT.length} theme={theme} />
       <textarea
         ref={input}
@@ -202,7 +223,14 @@ function InputBar({
         placeholderColor={c.muted}
         backgroundColor={c.panel}
         focusedBackgroundColor={c.panel}
-        onContentChange={() => setText(input.current?.plainText ?? "")}
+        onContentChange={() => {
+          const now = input.current?.plainText ?? "";
+          // The list is open only while the input holds its selected match:
+          // any edit, typed or pasted, goes on from the match and closes it.
+          const open = choice.current;
+          if (open && open.matches[open.selected]?.line !== now) choice.current = null;
+          setText(now);
+        }}
         onCursorChange={cursorMoved}
         onPaste={(event) => {
           // Some terminals paste line breaks as "\r": insert the text cleaned.
@@ -210,8 +238,13 @@ function InputBar({
           input.current?.insertText(pastedText(event.bytes));
         }}
         onKeyDown={(key) => {
+          if (!input.current) return;
+          const before = choice.current;
+          if (completeKey(input.current, key, choice, sources)) key.preventDefault();
+          if (choice.current !== before) cursorMoved();
+          if (key.defaultPrevented) return;
           if (key.name !== "up" && key.name !== "down") return;
-          if (key.ctrl || key.meta || key.shift || !input.current) return;
+          if (key.ctrl || key.meta || key.shift) return;
           const direction = key.name === "up" ? "older" : "newer";
           if (moveInHistory(input.current, history, spot, direction)) key.preventDefault();
         }}
@@ -224,6 +257,67 @@ function InputBar({
       />
     </box>
   );
+}
+
+/** The Tab list while it is open: the matches, the one in the input, and what was typed before Tab. */
+interface Choice {
+  matches: readonly Completion[];
+  selected: number;
+  typed: { text: string; cursor: number };
+  /** The column of the word in the input's text area, where the labels line up. */
+  column: number;
+}
+
+/**
+ * Tab completion in the input, as in honk. Tab and Shift+Tab complete the
+ * word at the cursor: one match goes in at once, and with several the best
+ * goes in and the list opens. While it is open, Tab, Shift+Tab, Up and Down
+ * put the next or previous match in; Enter closes the list and keeps the
+ * match; Esc puts back what was typed; any other key closes it and goes on.
+ * Tab never types a tab. Returns whether it took the key.
+ */
+function completeKey(
+  box: TextareaRenderable,
+  key: { name: string; shift: boolean; ctrl: boolean; meta: boolean },
+  choice: { current: Choice | null },
+  sources: CompletionSources,
+): boolean {
+  const open = choice.current;
+  if (open) {
+    const move = key.name === "tab" ? (key.shift ? -1 : 1) : key.name === "up" ? -1 : key.name === "down" ? 1 : 0;
+    if (move !== 0 && !key.ctrl && !key.meta) {
+      const selected = (open.selected + move + open.matches.length) % open.matches.length;
+      choice.current = { ...open, selected };
+      putIn(box, open.matches[selected]!.line, open.matches[selected]!.cursor);
+      return true;
+    }
+    choice.current = null;
+    if (key.name === "escape") {
+      putIn(box, open.typed.text, open.typed.cursor);
+      return true;
+    }
+    // The send key only closes the list. The keys that start a new line still do.
+    return inputAction(key) === "submit";
+  }
+  if (key.name !== "tab" || key.ctrl || key.meta) return false;
+  const text = box.plainText;
+  const cursor = box.editBuffer.cellOffsetToStringIndex(box.cursorOffset);
+  const matches = completions(text, cursor, sources);
+  const best = key.shift ? matches.at(-1) : matches[0];
+  if (!best) return true;
+  // The word starts this many cells left of the cursor, on the cursor's row.
+  const column = box.visualCursor.visualCol - Bun.stringWidth(text.slice(best.start, cursor));
+  putIn(box, best.line, best.cursor);
+  if (matches.length > 1) {
+    choice.current = { matches, selected: key.shift ? matches.length - 1 : 0, typed: { text, cursor }, column };
+  }
+  return true;
+}
+
+/** Puts `text` in the input, with the cursor at the UTF-16 index `cursor`. */
+function putIn(box: TextareaRenderable, text: string, cursor: number): void {
+  box.setText(text);
+  box.cursorOffset = box.editBuffer.stringIndexToCellOffset(cursor);
 }
 
 /**
