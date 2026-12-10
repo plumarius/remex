@@ -1201,9 +1201,11 @@ test("a /create that fails stops there: what was created leaves the file, and th
   remex.submit("/create");
   await idle();
   expect(host.created.map((c) => c.milestone.title)).toEqual(["a"]);
-  expect(notes(remex).at(-1)).toBe(
-    'Created in me/honk: milestone #101 "a".\nCould not create milestone "b": gh: Validation Failed (HTTP 422)\nThe proposal keeps the 2 items not created: /create tries again, /drop drops them.',
-  );
+  expect(notes(remex).slice(-3)).toEqual([
+    'Created in me/honk: milestone #101 "a".',
+    'cannot create milestone "b" in me/honk: gh: Validation Failed (HTTP 422)',
+    "The proposal keeps the 2 items not created: /create tries again, /drop drops them.",
+  ]);
   expect(JSON.parse(host.proposalFiles.honk ?? "").items.map((item: { title: string }) => item.title)).toEqual(["b", "c"]);
   host.createFails.clear();
   remex.submit("/create");

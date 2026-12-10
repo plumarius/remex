@@ -118,7 +118,7 @@ test("items are created in order, and the first failure stops the rest", async (
 test("after a /create, the screen and the coach hear what was created, with numbers", () => {
   const [a, b] = items("a", "b");
   expect(createdNews(repo, { kind: "all", created: [{ item: a!, number: 3 }, { item: b!, number: 4 }] })).toEqual({
-    screen: 'Created in me/honk: milestone #3 "a", milestone #4 "b".',
+    screen: [{ kind: "note", text: 'Created in me/honk: milestone #3 "a", milestone #4 "b".' }],
     coach: 'The developer typed /create: remex created milestone #3 "a", milestone #4 "b" in me/honk.',
   });
 });
@@ -126,18 +126,18 @@ test("after a /create, the screen and the coach hear what was created, with numb
 test("after a /create that stopped, the coach gets only the HTTP status of the error", () => {
   const [a, b, c] = items("a", "b", "c");
   const news = createdNews(repo, { kind: "stopped", created: [{ item: a!, number: 3 }], error: "gh: Validation Failed (HTTP 422)", rest: [b!, c!] });
-  expect(news.screen).toBe(
-    [
-      'Created in me/honk: milestone #3 "a".',
-      'Could not create milestone "b": gh: Validation Failed (HTTP 422)',
-      "The proposal keeps the 2 items not created: /create tries again, /drop drops them.",
-    ].join("\n"),
-  );
+  expect(news.screen).toEqual([
+    { kind: "note", text: 'Created in me/honk: milestone #3 "a".' },
+    { kind: "error", text: 'cannot create milestone "b" in me/honk: gh: Validation Failed (HTTP 422)' },
+    { kind: "note", text: "The proposal keeps the 2 items not created: /create tries again, /drop drops them." },
+  ]);
   expect(news.coach).toBe(
     'The developer typed /create: remex created milestone #3 "a" in me/honk, and could not create milestone "b" (HTTP 422). The proposal file now holds only what was not created.',
   );
   const none = createdNews(repo, { kind: "stopped", created: [], error: "error connecting to api.github.com", rest: [b!] });
-  expect(none.screen).toStartWith("Nothing was created in me/honk.\n");
-  expect(none.screen).toEndWith("The proposal keeps it: /create tries again, /drop drops it.");
+  expect(none.screen).toEqual([
+    { kind: "error", text: 'cannot create milestone "b" in me/honk: error connecting to api.github.com' },
+    { kind: "note", text: "The proposal keeps it: /create tries again, /drop drops it." },
+  ]);
   expect(none.coach).toStartWith('The developer typed /create: remex created nothing in me/honk, and could not create milestone "b".');
 });

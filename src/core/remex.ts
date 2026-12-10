@@ -34,6 +34,7 @@ import {
   checkProposal,
   createdNews,
   createItems,
+  errorNews,
   type NewMilestone,
   proposalFileText,
   type ProposalItem,
@@ -846,7 +847,7 @@ export class Remex {
     const seen = this.#see(project, await this.#host.proposals.read(project.name));
     if (seen === null) return;
     if (!seen.checked.ok) {
-      if (seen.isNew) this.#news.push(`The proposal for ${project.name} has an error: ${seen.checked.error}.`);
+      if (seen.isNew) this.#news.push(errorNews(project.name, seen.checked.error));
       return;
     }
     if (seen.isNew || show === "always") this.#showProposal(project.name, seen.checked);
@@ -889,7 +890,7 @@ export class Remex {
       return;
     }
     if (!seen.checked.ok) {
-      if (seen.isNew) this.#news.push(`The proposal for ${name} has an error: ${seen.checked.error}.`);
+      if (seen.isNew) this.#news.push(errorNews(name, seen.checked.error));
       this.#add({ kind: "error", text: `the proposal for ${name} has an error, so nothing was created: the coach hears what is wrong with your next message` });
       return;
     }
@@ -907,17 +908,14 @@ export class Remex {
     if (outcome.kind === "all") {
       await this.#host.proposals.remove(name);
       this.#proposals.delete(name);
-      this.#add({ kind: "note", text: news.screen });
-    } else {
-      if (outcome.created.length > 0) {
-        // What was created leaves the proposal: the next /create tries only the rest.
-        const rest = { items: outcome.rest };
-        const restText = proposalFileText(rest);
-        await this.#host.proposals.write(name, restText);
-        this.#proposals.set(name, { text: restText, checked: { ok: true, proposal: rest, repo } });
-      }
-      this.#add({ kind: "error", text: news.screen });
+    } else if (outcome.created.length > 0) {
+      // What was created leaves the proposal: the next /create tries only the rest.
+      const rest = { items: outcome.rest };
+      const restText = proposalFileText(rest);
+      await this.#host.proposals.write(name, restText);
+      this.#proposals.set(name, { text: restText, checked: { ok: true, proposal: rest, repo } });
     }
+    for (const line of news.screen) this.#add(line);
     // The sidebar and the coach see the new milestones now, not at the next refresh.
     if (outcome.created.length > 0) await this.#refreshProject(project);
   }

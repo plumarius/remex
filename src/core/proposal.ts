@@ -29,9 +29,9 @@ export interface NewMilestone {
 /** One thing a proposal creates. Each kind has its own fields. */
 export type ProposalItem = { kind: "milestone" } & NewMilestone;
 
-/** What the coach wants created, in order. It holds at least one item. */
+/** What the coach wants created, in order. */
 export interface Proposal {
-  items: readonly ProposalItem[];
+  items: readonly [ProposalItem, ...ProposalItem[]];
 }
 
 /** A proposal remex can show and create, in the repo of its project, or what is wrong with it. */
@@ -61,7 +61,6 @@ export function checkProposal(text: string, repo: ProjectRepo): CheckedProposal 
   if (unknown !== null) return { ok: false, error: `the file has the field '${unknown}', which remex does not know` };
   const list = (data as { items?: unknown }).items;
   if (!Array.isArray(list)) return { ok: false, error: 'the file has no "items" list' };
-  if (list.length === 0) return { ok: false, error: "the proposal has no items" };
   const items: ProposalItem[] = [];
   for (const [index, value] of list.entries()) {
     const item = checkItem(value, `item ${index + 1}`);
@@ -70,7 +69,9 @@ export function checkProposal(text: string, repo: ProjectRepo): CheckedProposal 
     if (same !== -1) return { ok: false, error: `items ${same + 1} and ${index + 1} are the same ${item.kind}, ${JSON.stringify(item.title)}` };
     items.push(item);
   }
-  return { ok: true, proposal: { items }, repo: repo.repo };
+  const [first, ...more] = items;
+  if (first === undefined) return { ok: false, error: "the proposal has no items" };
+  return { ok: true, proposal: { items: [first, ...more] }, repo: repo.repo };
 }
 
 /** The item in `value`, or what is wrong with it. `name` is "item 2". */
@@ -143,8 +144,13 @@ export function proposalText({
   return [`Create in ${repo}:`, ...lines, project === current ? act : `/project ${project}, then ${act}`].join("\n");
 }
 
+/** What the coach hears about a proposal file with `error`, from checkProposal. */
+export function errorNews(project: ProjectName, error: string): string {
+  return `The proposal for ${project} has an error: ${error}.`;
+}
+
 /** An item remex created, with the number GitHub gave it. */
-export interface Created {
+interface Created {
   item: ProposalItem;
   number: number;
 }
@@ -175,6 +181,9 @@ function createdLines(created: readonly Created[]): string {
   return created.map(({ item, number }) => itemLine(item, number)).join(", ");
 }
 
+/** A line of the chat about a /create: remex's own note, or an error. */
+export type ScreenLine = { kind: "note" | "error"; text: string };
+
 /**
  * What remex says on screen, and what the coach hears with the next message,
  * after a /create in `repo`:
@@ -185,25 +194,26 @@ function createdLines(created: readonly Created[]): string {
  * gh's whole error goes on screen. The coach gets only its HTTP status: the
  * message can hold text from GitHub's answer.
  */
-export function createdNews(repo: RepoSlug, outcome: CreateOutcome): { screen: string; coach: string } {
+export function createdNews(repo: RepoSlug, outcome: CreateOutcome): { screen: ScreenLine[]; coach: string } {
   const { created } = outcome;
   const made = created.length === 0 ? null : createdLines(created);
+  const createdNote: ScreenLine[] = made === null ? [] : [{ kind: "note", text: `Created in ${repo}: ${made}.` }];
   switch (outcome.kind) {
     case "all":
-      return {
-        screen: `Created in ${repo}: ${made}.`,
-        coach: `The developer typed /create: remex created ${made} in ${repo}.`,
-      };
+      return { screen: createdNote, coach: `The developer typed /create: remex created ${made} in ${repo}.` };
     case "stopped": {
       const failed = itemLine(outcome.rest[0]);
       const status = /HTTP \d{3}/.exec(outcome.error)?.[0];
-      const left = outcome.rest.length === 1 ? "it" : `the ${outcome.rest.length} items not created`;
+      const one = outcome.rest.length === 1;
       return {
         screen: [
-          made === null ? `Nothing was created in ${repo}.` : `Created in ${repo}: ${made}.`,
-          `Could not create ${failed}: ${outcome.error}`,
-          `The proposal keeps ${left}: /create tries again, /drop drops ${outcome.rest.length === 1 ? "it" : "them"}.`,
-        ].join("\n"),
+          ...createdNote,
+          { kind: "error", text: `cannot create ${failed} in ${repo}: ${outcome.error}` },
+          {
+            kind: "note",
+            text: `The proposal keeps ${one ? "it" : `the ${outcome.rest.length} items not created`}: /create tries again, /drop drops ${one ? "it" : "them"}.`,
+          },
+        ],
         coach: [
           `The developer typed /create: remex ${made === null ? "created nothing" : `created ${made}`} in ${repo},`,
           `and could not create ${failed}${status === undefined ? "" : ` (${status})`}.`,
