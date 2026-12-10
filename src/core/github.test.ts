@@ -3,7 +3,7 @@ import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { RepoSlug } from "./repo.ts";
-import { type Gh, readAttention, readDayWork, readFacts, spawnGh } from "./github.ts";
+import { type Gh, readDayWork, readFacts, readMainCi, readPulls, spawnGh } from "./github.ts";
 
 const repo = "me/honk" as RepoSlug;
 
@@ -83,7 +83,7 @@ test("CI is read on the default branch, whatever its name, for each active workf
     "/workflows/1/runs": { workflow_runs: [run({ conclusion: "failure" })] },
     "/workflows/3/runs": { workflow_runs: [run()] },
   });
-  expect((await readAttention(gh, repo)).ci).toEqual({
+  expect(await readMainCi(gh, repo)).toEqual({
     ok: true,
     value: { branch: "trunk", failed: [{ workflow: "ci", at: new Date("2026-12-09T13:00:00Z") }] },
   });
@@ -98,12 +98,12 @@ test("CI is read on the default branch, whatever its name, for each active workf
 });
 
 test("a CI read that fails says why", async () => {
-  expect((await readAttention(fakeGh(MAIN), repo)).ci).toEqual({ ok: false, error: "HTTP 404" });
+  expect(await readMainCi(fakeGh(MAIN), repo)).toEqual({ ok: false, error: "HTTP 404" });
 });
 
 test("a run of the wrong shape makes the CI read fail, so an older run cannot stand for it", async () => {
   const gh = fakeGh({ ...MAIN, "/workflows/1/runs": { workflow_runs: [{ status: "completed" }, run({ conclusion: "failure" })] } });
-  expect((await readAttention(gh, repo)).ci).toEqual({ ok: false, error: "unexpected workflow runs from GitHub for 'me/honk'" });
+  expect(await readMainCi(gh, repo)).toEqual({ ok: false, error: "unexpected workflow runs from GitHub for 'me/honk'" });
 });
 
 /** One open pull request as GitHub's GraphQL answer gives it: by "me", checks pass, no conflicts. */
@@ -141,7 +141,7 @@ test("open pull requests by you and by bots show in full, oldest first; others o
     ),
   );
   const at = (text: string) => new Date(text);
-  expect((await readAttention(gh, repo)).pulls).toEqual({
+  expect(await readPulls(gh, repo)).toEqual({
     ok: true,
     value: {
       mine: [
@@ -149,7 +149,6 @@ test("open pull requests by you and by bots show in full, oldest first; others o
         { number: 25, title: "chore: release 0.4.0", opened: at("2026-12-06T10:00:00Z"), draft: false, checks: "none", conflicts: false },
         { number: 40, title: "feat: export", opened: at("2026-12-09T08:00:00Z"), draft: true, checks: "fail", conflicts: true },
       ],
-      moreMine: 0,
       // By "stranger" and by a gone account.
       others: 2,
       // GitHub has 7 open, and sent the newest 5: the authors of the 2 older ones are not known.
@@ -164,31 +163,11 @@ test("open pull requests by you and by bots show in full, oldest first; others o
   expect(call.find((arg) => arg.startsWith("query="))).not.toMatch(/mutation/);
 });
 
-test("more than 10 of your pull requests: the oldest 10 show, and the rest count", async () => {
-  const many = Array.from({ length: 12 }, (_, i) => pull({ number: i + 1, createdAt: `2026-12-${String(i + 1).padStart(2, "0")}T10:00:00Z` }));
-  const read = (await readAttention(fakeGh(pulls(many)), repo)).pulls;
-  expect(read.ok && read.value.mine.map((p) => p.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  expect(read.ok && read.value.moreMine).toBe(2);
-});
-
-test("a pull request read that fails, or of another shape, says so, and CI is still read", async () => {
-  const failed = await readAttention(fakeGh(MAIN), repo);
-  expect(failed.pulls).toEqual({ ok: false, error: "HTTP 404" });
+test("a pull request read that fails, or of another shape, says so", async () => {
+  expect(await readPulls(fakeGh({}), repo)).toEqual({ ok: false, error: "HTTP 404" });
   for (const bad of [pull({ title: null }), pull({ createdAt: "" })]) {
-    const odd = await readAttention(fakeGh({ ...pulls([bad]), "/workflows/1/runs": { workflow_runs: [] }, ...MAIN }), repo);
-    expect(odd.pulls).toEqual({ ok: false, error: "unexpected pull requests from GitHub for 'me/honk'" });
-    expect(odd.ci).toEqual({ ok: true, value: { branch: "main", failed: [] } });
+    expect(await readPulls(fakeGh(pulls([bad])), repo)).toEqual({ ok: false, error: "unexpected pull requests from GitHub for 'me/honk'" });
   }
-});
-
-test("a read that throws fails on its own: the other read still counts", async () => {
-  const gh: Gh = async (args) => {
-    if (args[1] === "graphql") throw new Error("boom");
-    return fakeGh({ ...MAIN, "/workflows/1/runs": { workflow_runs: [] } })(args);
-  };
-  const read = await readAttention(gh, repo);
-  expect(read.pulls).toEqual({ ok: false, error: "Error: boom" });
-  expect(read.ci).toEqual({ ok: true, value: { branch: "main", failed: [] } });
 });
 
 test("a failed call is a failed read, with gh's message", async () => {
@@ -210,7 +189,7 @@ test("dev/fakegh answers with two milestones for remex-demo/big", async () => {
 });
 
 test("dev/fakegh answers with open pull requests for remex-demo/big", async () => {
-  const { pulls } = await readAttention(spawnGh(FAKEGH), "remex-demo/big" as RepoSlug);
+  const pulls = await readPulls(spawnGh(FAKEGH), "remex-demo/big" as RepoSlug);
   expect(pulls.ok && pulls.value.mine.map((p) => p.number)).toEqual([40, 41]);
   expect(pulls.ok && pulls.value.others).toBe(1);
 });

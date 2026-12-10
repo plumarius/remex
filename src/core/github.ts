@@ -2,18 +2,7 @@
 // a read: remex never writes to GitHub.
 
 import type { Day } from "../shared/day.ts";
-import {
-  type Attention,
-  type Checks,
-  failedWorkflows,
-  type MainCi,
-  type OpenPull,
-  type OpenPulls,
-  openPulls,
-  type Read,
-  type Run,
-  type WorkflowRuns,
-} from "./attention.ts";
+import { type Checks, failedWorkflows, type MainCi, type OpenPulls, type Pull, type Read, type Run, type WorkflowRuns } from "./attention.ts";
 import { currentMilestone, type FactsResult, type Milestone } from "./facts.ts";
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
@@ -61,14 +50,29 @@ function firstLine(text: string): string {
   return text.trim().split("\n")[0]?.trim() ?? "";
 }
 
+type Answer = { ok: true; data: unknown } | { ok: false; error: string };
+
 /** One GET of the GitHub API, parsed as JSON. */
-async function api(gh: Gh, path: string): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
-  const result = await gh(["api", path]);
+function api(gh: Gh, path: string): Promise<Answer> {
+  return parsed(gh(["api", path]), `'gh api ${path}'`);
+}
+
+/**
+ * One GraphQL query, parsed as JSON. The values go in as variables, never
+ * into the query's text, so no text from GitHub or the user changes the query.
+ */
+function graphql(gh: Gh, query: string, variables: Record<string, string>): Promise<Answer> {
+  const args = Object.entries(variables).flatMap(([name, value]) => ["-f", `${name}=${value}`]);
+  return parsed(gh(["api", "graphql", "-f", `query=${query}`, ...args]), "'gh api graphql'");
+}
+
+async function parsed(call: ReturnType<Gh>, what: string): Promise<Answer> {
+  const result = await call;
   if (!result.ok) return result;
   try {
     return { ok: true, data: JSON.parse(result.stdout) };
   } catch {
-    return { ok: false, error: `'gh api ${path}' did not answer with JSON` };
+    return { ok: false, error: `${what} did not answer with JSON` };
   }
 }
 
@@ -90,102 +94,13 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
   return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange } };
 }
 
-/** What needs attention in `repo`. Each read fails on its own. */
-export async function readAttention(gh: Gh, repo: RepoSlug): Promise<Attention> {
-  const [ci, pulls] = await Promise.all([settled(readMainCi(gh, repo)), settled(readPulls(gh, repo))]);
-  return { ci, pulls };
-}
-
-/** A read that throws is a failed read, so it does not take the other reads with it. */
-function settled<T>(read: Promise<Read<T>>): Promise<Read<T>> {
-  return read.catch((err) => ({ ok: false, error: String(err) }));
-}
-
-/** The most open pull requests one read sees, newest first. Older ones are counted as not read. */
-const PULLS_READ = 100;
-
-/**
- * The open pull requests of a repo, and the login `gh` uses, in one call. The
- * owner and name are GraphQL variables: no text goes into the query.
- */
-const PULLS_QUERY = `query($owner: String!, $name: String!) {
-  viewer { login }
-  repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, first: ${PULLS_READ}, orderBy: { field: CREATED_AT, direction: DESC }) {
-      totalCount
-      nodes {
-        number title createdAt isDraft mergeable
-        author { __typename login }
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-      }
-    }
-  }
-}`;
-
-/** The open pull requests of `repo`. */
-async function readPulls(gh: Gh, repo: RepoSlug): Promise<Read<OpenPulls>> {
-  const [owner, name] = repo.split("/");
-  const result = await gh(["api", "graphql", "-f", `query=${PULLS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`]);
-  if (!result.ok) return result;
-  let data: unknown;
-  try {
-    data = JSON.parse(result.stdout);
-  } catch {
-    return { ok: false, error: "the read of open pull requests did not answer with JSON" };
-  }
-  const pulls = parsePulls(data);
-  if (pulls === null) return { ok: false, error: `unexpected pull requests from GitHub for '${repo}'` };
-  return { ok: true, value: pulls };
-}
-
-/** GitHub's state of the checks on a commit, as the coach reads it. A commit with no checks has no state. */
-const CHECKS: Record<string, Checks> = { SUCCESS: "pass", FAILURE: "fail", ERROR: "fail", PENDING: "running", EXPECTED: "running" };
-
-/** A pull request in the GraphQL answer, as far as remex reads it. */
-type PullNode = {
-  number?: unknown;
-  title?: unknown;
-  createdAt?: unknown;
-  isDraft?: unknown;
-  mergeable?: unknown;
-  author?: { __typename?: unknown; login?: unknown } | null;
-  commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: unknown } | null } }[] };
-} | null;
-
-/** The open pull requests of a GraphQL answer, or null when it is of another shape. */
-function parsePulls(data: unknown): OpenPulls | null {
-  const answer = (data as { data?: { viewer?: { login?: unknown }; repository?: { pullRequests?: { totalCount?: unknown; nodes?: unknown } } } })?.data;
-  const viewer = answer?.viewer?.login;
-  const list = answer?.repository?.pullRequests;
-  if (typeof viewer !== "string" || typeof list?.totalCount !== "number" || !Array.isArray(list.nodes)) return null;
-  const pulls: OpenPull[] = [];
-  for (const p of list.nodes as PullNode[]) {
-    const opened = new Date(typeof p?.createdAt === "string" ? p.createdAt : NaN);
-    if (typeof p?.number !== "number" || typeof p.title !== "string" || Number.isNaN(opened.getTime())) return null;
-    const state = p.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
-    pulls.push({
-      number: p.number,
-      title: p.title,
-      opened,
-      draft: p.isDraft === true,
-      checks: (typeof state === "string" ? CHECKS[state] : undefined) ?? "none",
-      // GitHub works out conflicts later: until then it says UNKNOWN, read as no conflicts.
-      conflicts: p.mergeable === "CONFLICTING",
-      // A pull request whose author's account is gone has no author.
-      author: typeof p.author?.login === "string" ? p.author.login : null,
-      bot: p.author?.__typename === "Bot",
-    });
-  }
-  return openPulls(pulls, list.totalCount, viewer);
-}
-
 /**
  * CI on the default branch of `repo`: the branch's name and the active
  * workflows first, then the newest runs of each workflow on the branch, all
  * workflows at the same time. A workflow that was removed or disabled is not
  * active, so its old runs do not count.
  */
-async function readMainCi(gh: Gh, repo: RepoSlug): Promise<Read<MainCi>> {
+export async function readMainCi(gh: Gh, repo: RepoSlug): Promise<Read<MainCi>> {
   const [about, listed] = await Promise.all([api(gh, `repos/${repo}`), api(gh, `repos/${repo}/actions/workflows?per_page=100`)]);
   if (!about.ok) return about;
   if (!listed.ok) return listed;
@@ -249,6 +164,83 @@ function parseRuns(data: unknown): Run[] | null {
     });
   }
   return runs;
+}
+
+/** The most open pull requests one read sees, newest first. Older ones are counted as not read. */
+const PULLS_READ = 100;
+
+/**
+ * The open pull requests of a repo, and the login `gh` uses, in one call. The
+ * owner and name are GraphQL variables: no text goes into the query.
+ */
+const PULLS_QUERY = `query($owner: String!, $name: String!) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: ${PULLS_READ}, orderBy: { field: CREATED_AT, direction: DESC }) {
+      totalCount
+      nodes {
+        number title createdAt isDraft mergeable
+        author { __typename login }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      }
+    }
+  }
+}`;
+
+/** The open pull requests of `repo`. */
+export async function readPulls(gh: Gh, repo: RepoSlug): Promise<Read<OpenPulls>> {
+  const [owner = "", name = ""] = repo.split("/");
+  const answer = await graphql(gh, PULLS_QUERY, { owner, name });
+  if (!answer.ok) return answer;
+  const pulls = parsePulls(answer.data);
+  if (pulls === null) return { ok: false, error: `unexpected pull requests from GitHub for '${repo}'` };
+  return { ok: true, value: pulls };
+}
+
+/** GitHub's state of the checks on a commit, as the coach reads it. A commit with no checks has no state. */
+const CHECKS: Record<string, Checks> = { SUCCESS: "pass", FAILURE: "fail", ERROR: "fail", PENDING: "running", EXPECTED: "running" };
+
+/** A pull request in the GraphQL answer, as far as remex reads it. */
+type PullNode = {
+  number?: unknown;
+  title?: unknown;
+  createdAt?: unknown;
+  isDraft?: unknown;
+  mergeable?: unknown;
+  author?: { __typename?: unknown; login?: unknown } | null;
+  commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: unknown } | null } }[] };
+} | null;
+
+/**
+ * The open pull requests of a GraphQL answer, or null when it is of another
+ * shape. A pull request is the developer's when its author is the login `gh`
+ * uses, or a bot.
+ */
+function parsePulls(data: unknown): OpenPulls | null {
+  const answer = (data as { data?: { viewer?: { login?: unknown }; repository?: { pullRequests?: { totalCount?: unknown; nodes?: unknown } } } })?.data;
+  const viewer = answer?.viewer?.login;
+  const list = answer?.repository?.pullRequests;
+  if (typeof viewer !== "string" || typeof list?.totalCount !== "number" || !Array.isArray(list.nodes)) return null;
+  const mine: Pull[] = [];
+  for (const p of list.nodes as PullNode[]) {
+    const opened = new Date(typeof p?.createdAt === "string" ? p.createdAt : NaN);
+    if (typeof p?.number !== "number" || typeof p.title !== "string" || Number.isNaN(opened.getTime())) return null;
+    // A pull request whose author's account is gone has no author.
+    const login = p.author?.login;
+    if (p.author?.__typename !== "Bot" && (typeof login !== "string" || login.toLowerCase() !== viewer.toLowerCase())) continue;
+    const state = p.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
+    mine.push({
+      number: p.number,
+      title: p.title,
+      opened,
+      draft: p.isDraft === true,
+      checks: (typeof state === "string" ? CHECKS[state] : undefined) ?? "none",
+      // GitHub works out conflicts later: until then it says UNKNOWN, read as no conflicts.
+      conflicts: p.mergeable === "CONFLICTING",
+    });
+  }
+  mine.sort((a, b) => a.opened.getTime() - b.opened.getTime());
+  return { mine, others: list.nodes.length - mine.length, unread: Math.max(0, list.totalCount - list.nodes.length) };
 }
 
 /** The milestones of a GitHub API answer, or null when it is not a list of milestones. */
@@ -321,28 +313,21 @@ export async function readDayWork(
   // GitHub's search takes a range of times with "..", both ends included: end
   // one second before the next day starts.
   const range = `${searchTime(from)}..${searchTime(new Date(to.getTime() - 1000))}`;
-  const search = gh(["api", "graphql", "-f", `query=${MERGED_QUERY}`, "-f", `q=repo:${repo} is:pr is:merged merged:${range}`]);
+  const search = graphql(gh, MERGED_QUERY, { q: `repo:${repo} is:pr is:merged merged:${range}` });
   const issues =
     milestone === null
       ? null
       : api(gh, `repos/${repo}/issues?milestone=${milestone}&state=closed&since=${from.toISOString()}&per_page=100`);
   const [searched, closed] = await Promise.all([search, issues]);
   if (!searched.ok) return searched;
-
-  let data: unknown;
-  try {
-    data = JSON.parse(searched.stdout);
-  } catch {
-    return { ok: false, error: "the search for merged pull requests did not answer with JSON" };
-  }
-  const merged = parseMerged(data, repo, milestone);
+  const merged = parseMerged(searched.data, repo, milestone);
   if (merged === null) return { ok: false, error: `unexpected search answer from GitHub for '${repo}'` };
   return { ok: true, work: { ...merged, issuesClosed: closedIssues(closed, repo, from, to) } };
 }
 
 /** The count of the closed-issues read, or its error. No milestone: none to count. */
 function closedIssues(
-  closed: Awaited<ReturnType<typeof api>> | null,
+  closed: Answer | null,
   repo: RepoSlug,
   from: Date,
   to: Date,

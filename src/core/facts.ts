@@ -74,7 +74,7 @@ export function ageLine(time: Date | null, today: Day): string {
 }
 
 /** "1 day", "3 days". */
-function plural(n: number, word: string): string {
+export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 

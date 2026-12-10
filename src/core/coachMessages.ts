@@ -3,10 +3,10 @@
 //
 // Every number the coach uses comes from here: the model never counts.
 
-import { clockTime, type Day, dayOf, daysAgoLine, daysBetween } from "../shared/day.ts";
+import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
 import type { Attention, MainCi, OpenPulls, Read } from "./attention.ts";
-import { ageLine, dueLine, type FactsState, progressLine } from "./facts.ts";
+import { ageLine, dueLine, type FactsState, plural, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
@@ -50,7 +50,7 @@ export interface Destination {
  *   current project: honk
  *   honk | milestone "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
  *     main: "ci" failed today at 14:05
- *     PR #25 "chore: release 0.4.0" | open 3 days | checks pass
+ *     PR #25 "chore: release 0.4.0" | opened 3 days ago | checks pass
  *     PR #33 "feat: export as CSV" | opened today | draft | checks fail | conflicts
  *     2 pull requests by others are open
  *   other | no milestone | last commit: 14 days ago | no pomodoro in 90 days
@@ -87,24 +87,31 @@ function attentionLines({ ci, pulls }: Attention, today: Day): string[] {
   return [ciLine(ci, today), ...pullLines(pulls, today)].filter((line) => line !== null);
 }
 
+/** The most pull requests the coach sees by title, per project. */
+const MAX_PULLS = 10;
+
 /**
- * 'PR #25 "chore: release 0.4.0" | open 3 days | checks pass' for each open
- * pull request by the developer or a bot, then a count of the others.
+ * 'PR #25 "chore: release 0.4.0" | opened 3 days ago | checks pass' for each
+ * open pull request by the developer or a bot, then a count of the others.
  */
 function pullLines(pulls: Read<OpenPulls>, today: Day): string[] {
   if (!pulls.ok) return [couldNotRead("pull requests", pulls.error)];
-  const { mine, moreMine, others, unread } = pulls.value;
-  const lines = mine.map(({ number, title, opened, draft, checks, conflicts }) => {
-    const days = daysBetween(dayOf(opened), today);
-    const age = days <= 0 ? "opened today" : `open ${days} ${days === 1 ? "day" : "days"}`;
+  const { mine, others, unread } = pulls.value;
+  const lines = mine.slice(0, MAX_PULLS).map(({ number, title, opened, draft, checks, conflicts }) => {
     // A title is text from GitHub: JSON quotes it, so it reads as data.
-    const parts = [`PR #${number} ${JSON.stringify(title)}`, age, draft && "draft", `checks ${checks}`, conflicts && "conflicts"];
+    const parts = [`PR #${number} ${JSON.stringify(title)}`, `opened ${daysAgoLine(dayOf(opened), today)}`, draft && "draft", `checks ${checks}`, conflicts && "conflicts"];
     return parts.filter((part) => part !== false).join(" | ");
   });
-  if (moreMine > 0) lines.push(`${moreMine} more by you or bots ${moreMine === 1 ? "is" : "are"} open`);
-  if (others > 0) lines.push(others === 1 ? "1 pull request by others is open" : `${others} pull requests by others are open`);
-  if (unread > 0) lines.push(`${unread} older open ${unread === 1 ? "pull request was" : "pull requests were"} not read`);
+  const more = mine.length - MAX_PULLS;
+  if (more > 0) lines.push(areOpen(more, "more pull request", "you or bots"));
+  if (others > 0) lines.push(areOpen(others, "pull request", "others"));
+  if (unread > 0) lines.push(`${plural(unread, "older pull request")} not read`);
   return lines;
+}
+
+/** "1 pull request by others is open", "2 more pull requests by you or bots are open". */
+function areOpen(n: number, what: string, by: string): string {
+  return `${plural(n, what)} by ${by} ${n === 1 ? "is" : "are"} open`;
 }
 
 /** 'main: "ci" failed today at 14:05', "ci: could not read (HTTP 502)", or null when no workflow failed. */

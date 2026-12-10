@@ -3,6 +3,7 @@ import type { Day } from "../shared/day.ts";
 import { type Destination, factsBlock, promptFor } from "./coachMessages.ts";
 import type { ProjectName } from "./config.ts";
 import type { Attention, MainCi, OpenPulls, Read } from "./attention.ts";
+import { QUIET } from "./testHost.ts";
 import type { FactsState } from "./facts.ts";
 import type { ProjectView } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
@@ -12,9 +13,6 @@ const NO_FILE: Destination = { project: "honk" as ProjectName, exists: false };
 const AT = new Date(2026, 11, 9, 10, 40);
 const name = (text: string) => text as ProjectName;
 const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", repo: `me/${text}` as RepoSlug } });
-
-const NO_PULLS: Read<OpenPulls> = { ok: true, value: { mine: [], moreMine: 0, others: 0, unread: 0 } };
-const GREEN: Read<MainCi> = { ok: true, value: { branch: "main", failed: [] } };
 
 const known = (facts: Extract<FactsState, { kind: "known" }>["facts"], stale: string | null = null): FactsState => ({
   kind: "known",
@@ -51,7 +49,7 @@ test("the facts block has one line per project, with a milestone and without", (
 });
 
 test("a workflow that failed on the default branch gets a line under its project", () => {
-  const ci = (read: Read<MainCi>): Attention => ({ ci: read, pulls: NO_PULLS });
+  const ci = (read: Read<MainCi>): Attention => ({ ...QUIET, ci: read });
   const projects = ["red", "green", "unread", "down", "waiting"].map(github);
   const block = factsBlock({
     attention: new Map([
@@ -93,7 +91,7 @@ test("a workflow that failed on the default branch gets a line under its project
 });
 
 test("open pull requests get lines under their project", () => {
-  const pulls = (read: Read<OpenPulls>): Attention => ({ ci: GREEN, pulls: read });
+  const pulls = (read: Read<OpenPulls>): Attention => ({ ...QUIET, pulls: read });
   const pull = { number: 25, title: "chore: release 0.4.0", opened: new Date(2026, 11, 6, 10, 0), draft: false, checks: "pass", conflicts: false } as const;
   const block = factsBlock({
     attention: new Map([
@@ -106,15 +104,16 @@ test("open pull requests get lines under their project", () => {
               pull,
               { number: 33, title: 'feat: "CSV"', opened: new Date(2026, 11, 8, 23, 0), draft: false, checks: "running", conflicts: false },
               { number: 34, title: "wip", opened: new Date(2026, 11, 9, 7, 0), draft: true, checks: "fail", conflicts: true },
+              // 9 more: the facts block shows 10 in all, and counts the other 2.
+              ...Array.from({ length: 9 }, (_, i) => ({ ...pull, number: i + 1, title: "old", opened: new Date(2026, 11, 1, 10, 0) })),
             ],
-            moreMine: 2,
             others: 2,
             unread: 30,
           },
         }),
       ],
-      [name("one"), pulls({ ok: true, value: { mine: [], moreMine: 0, others: 1, unread: 1 } })],
-      [name("quiet"), pulls(NO_PULLS)],
+      [name("one"), pulls({ ok: true, value: { mine: [], others: 1, unread: 1 } })],
+      [name("quiet"), QUIET],
       [name("unread"), pulls({ ok: false, error: "gh: Server Error (HTTP 502)" })],
     ]),
     projects: ["busy", "one", "quiet", "unread"].map(github),
@@ -126,15 +125,16 @@ test("open pull requests get lines under their project", () => {
   expect(block).toBe(
     [
       "busy | facts not read yet | pomodoros: could not read",
-      '  PR #25 "chore: release 0.4.0" | open 3 days | checks pass',
-      '  PR #33 "feat: \\"CSV\\"" | open 1 day | checks running',
+      '  PR #25 "chore: release 0.4.0" | opened 3 days ago | checks pass',
+      '  PR #33 "feat: \\"CSV\\"" | opened yesterday | checks running',
       '  PR #34 "wip" | opened today | draft | checks fail | conflicts',
-      "  2 more by you or bots are open",
+      ...[1, 2, 3, 4, 5, 6, 7].map((n) => `  PR #${n} "old" | opened 8 days ago | checks pass`),
+      "  2 more pull requests by you or bots are open",
       "  2 pull requests by others are open",
-      "  30 older open pull requests were not read",
+      "  30 older pull requests not read",
       "one | facts not read yet | pomodoros: could not read",
       "  1 pull request by others is open",
-      "  1 older open pull request was not read",
+      "  1 older pull request not read",
       "quiet | facts not read yet | pomodoros: could not read",
       "unread | facts not read yet | pomodoros: could not read",
       "  pull requests: could not read (HTTP 502)",
