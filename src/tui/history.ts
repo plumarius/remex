@@ -7,6 +7,11 @@
  */
 export type HistorySpot = { back: number; draft: string } | null;
 
+/** The sent line the input shows at `spot`, or null when it is not in the history. */
+export function shownLine(history: readonly string[], spot: HistorySpot): string | null {
+  return spot === null ? null : (history[history.length - spot.back] ?? null);
+}
+
 /**
  * One step through `history` (oldest first) from `spot`, with `text` in the
  * input now. Returns the new spot and the text to show, or null at the end of

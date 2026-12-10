@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { step } from "./history.ts";
+import { shownLine, step } from "./history.ts";
 
 const history = ["first", "second", "third"];
 
@@ -24,4 +24,10 @@ test("newer steps after the newest line bring back what was being typed", () => 
 test("an empty history has nowhere to go", () => {
   expect(step([], null, "", "older")).toBeNull();
   expect(step([], null, "", "newer")).toBeNull();
+});
+
+test("the line shown is the one at the spot, and none outside the history", () => {
+  const one = step(history, null, "", "older")!;
+  expect(shownLine(history, one.spot)).toBe("third");
+  expect(shownLine(history, null)).toBeNull();
 });
