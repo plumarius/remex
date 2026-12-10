@@ -43,10 +43,9 @@ claude -p ... --restricted \
   --permission-mode acceptEdits \
   --disallowedTools "Read(**/.env*)" "Read(**/*.pem)" "Read(**/*.key)" \
                     "Read(**/id_rsa*)" "Read(**/id_ed25519*)" \
+                    "Read(**/.git/**)" "Read(**/node_modules/**)" \
                     "Edit(//<each folder>/**)"
 ```
-
-with `CLAUDE_CODE_GLOB_NO_IGNORE=false` in its environment.
 
 - `--add-dir` opens a folder to the file tools. `--restricted` keeps every
   other folder closed.
@@ -55,18 +54,26 @@ with `CLAUDE_CODE_GLOB_NO_IGNORE=false` in its environment.
   are read only.
 - The secret files are a fixed list in the code. A `Read(...)` deny also
   hides them from Glob and Grep.
-- Grep skips what git ignores. Glob does not by default; the variable makes
-  it.
+- Grep skips what git ignores. Glob does not, and no setting changes that
+  in Claude Code 2.1.341: `CLAUDE_CODE_GLOB_NO_IGNORE` is named in the
+  binary but never read. The `.git` and `node_modules` denies keep the
+  largest noise out, and the prompt tells the coach to search with Grep or
+  with a narrow Glob such as `solutions/*.fowl`, never `**/*`.
+- remex tells the coach the folders of each project in its prompt, so it
+  knows where to look. A project `path` that does not exist is left out of
+  `--add-dir`.
 
 The coach reads when the conversation needs it, and at the opening of the day
 when the milestone depends on something in the files. Otherwise it reads
 nothing, so turns stay fast and cheap.
 
-Tested by hand with Claude Code 2.1.341: reads in an added folder, the edit
-deny there, edits in `REMEX_DIR` with no prompt, and the `.env` and `.pem`
-denies for Read, Glob and Grep. Not yet tested, so the change tests them:
-Write under an `Edit(...)` deny, several `--add-dir` folders, `*.key`, and
-the Glob variable.
+Tested by hand with Claude Code 2.1.341: reads in two added folders, Write
+and Edit denied there by the `Edit(...)` rule, edits in `REMEX_DIR` with no
+prompt, and the secret denies (`.env`, `.pem`, `*.key`, `id_rsa`) for Read,
+Glob and Grep. Glob listed `.git/` and gitignored files, with the variable
+set or not. Not yet tested, so the change tests it: that the `.git` and
+`node_modules` denies hide those folders from Glob, as the secret denies do.
+If they do not, the prompt rule stays and this ADR says so.
 
 ## Options considered
 
