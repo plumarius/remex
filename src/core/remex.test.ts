@@ -591,8 +591,8 @@ test("/close reads the day's pomodoros, GitHub, plan and energy, and the coach c
   if (close?.kind !== "close") return;
   expect(close.closed).toBe(false);
   expect(close.dayFacts).toContain("honk | focused 25m in 1 pomodoro | 3 pull requests merged: PR #7, PR #8, PR #9 | milestone not known");
-  expect(close.dayFacts).toContain("The plan of the morning:\nFinish the login.");
-  expect(close.dayFacts).toContain("The energy of the morning:\nGood, slept well.");
+  expect(close.dayFacts).toContain("The plan of the day:\nFinish the login.");
+  expect(close.dayFacts).toContain("The energy of the day:\nGood, slept well.");
   // The whole remex day, from 04:00 to 04:00.
   expect(host.dayWorkCalls).toEqual([
     { repo: "me/honk", milestone: null, from: new Date(2026, 11, 9, 4, 0), to: new Date(2026, 11, 10, 4, 0) },
@@ -658,7 +658,7 @@ test("/close waits for the coach turn before it, which may save the plan", async
   remex.submit("/close");
   for (let i = 0; i < 5; i++) await settle();
   const close = host.messages.at(-1);
-  expect(close?.kind === "close" && close.dayFacts).toContain("The plan of the morning:\nThe login.");
+  expect(close?.kind === "close" && close.dayFacts).toContain("The plan of the day:\nThe login.");
 });
 
 test("a failed GitHub read at the close shows its error", async () => {

@@ -145,7 +145,7 @@ show the decision line, with the date and the reason, and add it under
 
 When the developer types `/close`, remex sends the facts of the day: focused
 time from the pomodoros, the pull requests merged and the issues closed on
-GitHub, and the plan of the morning.
+GitHub, and the plan and the energy saved in the day file.
 
 - Start with the facts of the day, next to the plan: what was planned, and
   what the numbers say. No grade, no praise, no blame.

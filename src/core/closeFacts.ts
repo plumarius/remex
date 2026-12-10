@@ -1,6 +1,6 @@
 // The facts of one day, for the close of the day: focused time from the
 // pomodoro record, the pull requests and issues from GitHub, and the plan and
-// the energy of the morning. Built in code and given to the coach as text, like the facts
+// the energy of the day. Built in code and given to the coach as text, like the facts
 // block: the model never counts.
 //
 //   The day 2026-12-09, from 04:00 to 04:00 the next morning.
@@ -58,8 +58,8 @@ export function closeFactsBlock({
     ...projects.map((project) => [project.name, focused(project.name), ...githubParts(github.get(project.name))].join(" | ")),
     ...others.map((name) => [name, focused(name), "not in the config"].join(" | ")),
     ...(timer.kind === "work" ? [`A pomodoro on ${timer.project} is running now; it is not counted yet.`] : []),
-    plan === null ? "No plan was saved this morning." : `The plan of the morning:\n${plan}`,
-    energy === null ? "No energy was saved this morning." : `The energy of the morning:\n${energy}`,
+    plan === null ? "No plan was saved for the day." : `The plan of the day:\n${plan}`,
+    energy === null ? "No energy was saved for the day." : `The energy of the day:\n${energy}`,
   ];
   return lines.join("\n");
 }

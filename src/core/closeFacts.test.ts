@@ -51,9 +51,9 @@ test("the facts of a full day: focused time, the split by milestone, the issues,
       "Focused in total: 2h 30m in 6 pomodoros (1 cut).",
       'honk | focused 2h 30m in 6 pomodoros (1 cut) | 3 pull requests merged: 1 (PR #12) for milestone "Hosted honk", 2 (PR #9, PR #14) not | 3 issues of "Hosted honk" closed',
       "big | no focused time | 1 pull request merged: PR #7 | no milestone",
-      "The plan of the morning:",
+      "The plan of the day:",
       "Finish the server login.",
-      "The energy of the morning:",
+      "The energy of the day:",
       "Good, slept well.",
     ].join("\n"),
   );
@@ -74,8 +74,8 @@ test("a day with nothing in it says so", () => {
       "The day 2026-12-09, from 04:00 to 04:00 the next morning.",
       "Focused in total: none: no pomodoros.",
       'honk | no focused time | no pull requests merged | 0 issues of "Hosted honk" closed',
-      "No plan was saved this morning.",
-      "No energy was saved this morning.",
+      "No plan was saved for the day.",
+      "No energy was saved for the day.",
     ].join("\n"),
   );
 });
