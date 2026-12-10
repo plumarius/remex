@@ -1,16 +1,17 @@
 import { expect, test } from "bun:test";
 import type { TurnResult } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
-import type { ProjectName } from "./config.ts";
+import { DEFAULT_SETTINGS, type ProjectName } from "./config.ts";
 import type { DayStatus } from "./files.ts";
 import type { Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 import { Remex } from "./remex.ts";
-import { testHost } from "./testHost.ts";
+import type { Day } from "../shared/day.ts";
+import { TEST_NOW, testHost } from "./testHost.ts";
 
 const ONE_PROJECT: Startup = {
   kind: "ok",
-  model: "sonnet",
+  settings: DEFAULT_SETTINGS,
   projects: [{ name: "honk" as ProjectName, repo: { kind: "github", repo: "me/honk" as RepoSlug } }],
 };
 const OPEN: Record<string, DayStatus> = { "2026-12-09": "open" };
@@ -75,7 +76,7 @@ test("a transcript that cannot be read shows an error, and the day still opens",
 test("with no config or no projects, the coach does not open the day", async () => {
   const missing = await startAt(new Date(2026, 11, 9, 9, 0), {}, { kind: "missing", file: "/x/config.json" });
   await missing.remex.open();
-  const none = await startAt(new Date(2026, 11, 9, 9, 0), {}, { kind: "ok", projects: [], model: "sonnet" });
+  const none = await startAt(new Date(2026, 11, 9, 9, 0), {}, { kind: "ok", projects: [], settings: DEFAULT_SETTINGS });
   await none.remex.open();
   expect([...missing.kinds(), ...none.kinds()]).toEqual([]);
 });
@@ -146,4 +147,182 @@ test("the opening says whether the first project has its destination file", asyn
     { project: "honk" as ProjectName, exists: false },
     { project: "honk" as ProjectName, exists: true },
   ]);
+});
+
+// The pomodoro. The clock is the test host's, so no test waits.
+
+/** Lets the pomodoro writes, which run one after another, finish. */
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+/** The note and error lines, which say what the timer did. */
+const timerLines = (remex: Remex) =>
+  remex
+    .snapshot()
+    .lines.filter((line) => line.kind === "note" || line.kind === "error")
+    .map((line) => line.text);
+
+/** 10:00 plus `minutes`, on 2026-12-09. */
+const at = (minutes: number) => new Date(2026, 11, 9, 10, minutes);
+
+/** Ticks every 30 seconds up to `end`, as a computer that stays awake. Returns the events of the last tick. */
+function runTo(remex: Remex, host: { now: Date }, end: Date) {
+  while (host.now < end) {
+    host.now = new Date(Math.min(host.now.getTime() + 30_000, end.getTime()));
+    const events = remex.tick();
+    if (host.now.getTime() === end.getTime()) return events;
+  }
+  return remex.tick();
+}
+
+test("a full pomodoro: the countdown, the break, then nothing, and the record", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro honk server login");
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 1, project: "honk", intention: "server login" });
+
+  expect(runTo(remex, host, at(25))).toEqual([{ kind: "work done", project: "honk" as ProjectName, intention: "server login" }]);
+  expect(remex.snapshot().timer).toEqual({ kind: "break", end: at(30) });
+  await settle();
+  expect(remex.snapshot().pomodoros.entries).toEqual([
+    { project: "honk" as ProjectName, intention: "server login", start: at(0).toISOString(), minutes: 25, cut: false },
+  ]);
+
+  runTo(remex, host, at(30));
+  expect(remex.snapshot().timer).toEqual({ kind: "idle" });
+  await settle();
+  expect(host.running).toBeNull();
+  expect(timerLines(remex)).toEqual([
+    'pomodoro 1 on honk: "server login", until 10:25.',
+    'pomodoro done: honk, "server login". Break until 10:30.',
+    "break over.",
+  ]);
+  // A pomodoro never calls the model.
+  expect(host.messages).toEqual([]);
+});
+
+test("/stop records a cut pomodoro with its real minutes, and the next one is number 2", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro honk server login");
+  host.now = at(12);
+  remex.submit("/stop");
+  await settle();
+  expect(host.pomodoroEntries).toMatchObject([{ minutes: 12, cut: true }]);
+  expect(remex.snapshot().timer).toEqual({ kind: "idle" });
+
+  remex.submit("/pomodoro honk tests");
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 2 });
+  expect(timerLines(remex)[1]).toBe("pomodoro 1 cut: 12m on honk.");
+});
+
+test("a second /pomodoro while one runs is an error and keeps the running one", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro honk server login");
+  host.now = at(3);
+  remex.submit("/pomodoro honk something else");
+  expect(remex.snapshot().timer).toMatchObject({ intention: "server login" });
+  expect(timerLines(remex).at(-1)).toBe("pomodoro 1 on honk is still running: '/stop' ends it");
+});
+
+test("a wrong project or a missing intention shows the right form", async () => {
+  const { remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro web server login");
+  remex.submit("/pomodoro honk");
+  remex.submit("/stop");
+  expect(timerLines(remex)).toEqual([
+    "unknown project 'web': use one of honk",
+    "use: /pomodoro <project> <intention>",
+    "no pomodoro or break is running",
+  ]);
+  expect(remex.snapshot().timer).toEqual({ kind: "idle" });
+});
+
+test("a /pomodoro during a break ends the break", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro honk one");
+  runTo(remex, host, at(26));
+  await settle();
+  remex.submit("/pomodoro honk two");
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 2, intention: "two" });
+});
+
+test("quitting and starting again before the end continues the countdown", async () => {
+  const first = await startAt(at(0), OPEN);
+  first.remex.submit("/pomodoro honk server login");
+  first.host.now = at(7);
+  first.remex.quit();
+  await settle();
+
+  const host = testHost();
+  host.statuses = OPEN;
+  host.running = first.host.running;
+  host.now = at(9);
+  const remex = await Remex.start(host, ONE_PROJECT);
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 1, end: at(25) });
+  expect(host.pomodoroEntries).toEqual([]);
+});
+
+test("starting again after the end records the pomodoro as cut, up to when remex stopped", async () => {
+  const first = await startAt(at(0), OPEN);
+  first.remex.submit("/pomodoro honk server login");
+  first.host.now = at(7);
+  first.remex.quit();
+  await settle();
+
+  const host = testHost();
+  host.statuses = OPEN;
+  host.running = first.host.running;
+  host.now = at(50);
+  const remex = await Remex.start(host, ONE_PROJECT);
+  expect(remex.snapshot().timer).toEqual({ kind: "idle" });
+  expect(host.pomodoroEntries).toMatchObject([{ minutes: 7, cut: true }]);
+  expect(remex.snapshot().pomodoros.entries).toHaveLength(1);
+  expect(timerLines(remex)).toEqual(["the pomodoro was cut while remex was not running: 7m on honk."]);
+  expect(host.running).toBeNull();
+});
+
+test("a running pomodoro saves the time once a minute, for a crash", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro honk server login");
+  host.now = new Date(at(0).getTime() + 30_000);
+  remex.tick();
+  await settle();
+  expect(host.running?.seen).toEqual(at(0));
+  host.now = at(1);
+  remex.tick();
+  await settle();
+  expect(host.running?.seen).toEqual(at(1));
+});
+
+test("a pomodoro across 4:00 belongs to the day it started in, and the sidebar moves to the new day", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 10, 3, 50), OPEN);
+  remex.submit("/pomodoro honk late");
+  runTo(remex, host, new Date(2026, 11, 10, 4, 15));
+  await settle();
+  expect(host.pomodoroEntries).toMatchObject([{ intention: "late", minutes: 25 }]);
+  expect(remex.snapshot().pomodoros).toEqual({ day: "2026-12-10" as Day, entries: [] });
+});
+
+test("after the computer slept past the end, the pomodoro counts up to the last tick, cut", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro honk server login");
+  runTo(remex, host, at(3));
+  host.now = at(120);
+  expect(remex.tick()).toEqual([]);
+  await settle();
+  expect(remex.snapshot().timer).toEqual({ kind: "idle" });
+  expect(host.pomodoroEntries).toMatchObject([{ minutes: 3, cut: true }]);
+  expect(timerLines(remex).at(-1)).toBe("the pomodoro was cut while remex was not running: 3m on honk.");
+});
+
+test("a broken running.json does not hide the day's record", async () => {
+  const host = testHost();
+  host.statuses = OPEN;
+  host.pomodoros.running = async () => {
+    throw new Error("EACCES");
+  };
+  host.pomodoroEntries = [
+    { project: "honk" as ProjectName, intention: "x", start: TEST_NOW.toISOString(), minutes: 25, cut: false },
+  ];
+  const remex = await Remex.start(host, ONE_PROJECT);
+  expect(remex.snapshot().pomodoros.entries).toHaveLength(1);
+  expect(timerLines(remex)).toEqual(["cannot restore the running pomodoro: EACCES"]);
 });

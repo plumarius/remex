@@ -8,9 +8,10 @@ import COACH_RULES from "./coach-prompt.md" with { type: "text" };
 import { spawnClaude } from "./core/claude.ts";
 import { Coach } from "./core/coach.ts";
 import { parseLocale, systemPrompt } from "./core/coachPrompt.ts";
-import { DEFAULT_MODEL, remexDir } from "./core/config.ts";
+import { remexDir } from "./core/config.ts";
 import { readFacts, spawnGh } from "./core/github.ts";
-import { loadProjects } from "./core/projects.ts";
+import { PomodoroStore } from "./core/pomodoroStore.ts";
+import { loadProjects, settingsOf } from "./core/projects.ts";
 import { type ChatLine, Remex } from "./core/remex.ts";
 import { App } from "./tui/App.tsx";
 import { systemClock } from "./shared/day.ts";
@@ -38,7 +39,7 @@ const coach = new Coach({
   claude: spawnClaude({
     bin: process.env.REMEX_CLAUDE_BIN || "claude",
     cwd: dir,
-    model: startup.kind === "ok" ? startup.model : DEFAULT_MODEL,
+    model: settingsOf(startup).model,
     systemPrompt: systemPrompt({ rules: COACH_RULES, locale, dir }),
   }),
 });
@@ -49,6 +50,7 @@ const remex = await Remex.start(
     clock: systemClock,
     readFacts: (repo) => readFacts(gh, repo),
     coach,
+    pomodoros: new PomodoroStore(dir),
     quit() {
       renderer.destroy();
       // destroy() gives the terminal back in a later step: wait for it.
@@ -66,6 +68,9 @@ const remex = await Remex.start(
 );
 
 createRoot(renderer).render(<App remex={remex} theme={pickTheme({ noColor: process.env.NO_COLOR, mode })} />);
+
+// The pomodoro timer moves once a second.
+setInterval(() => remex.tick(), 1000);
 
 // The next read starts 10 minutes after this one ends, so two never overlap and
 // answers never arrive out of order. refreshFacts never rejects.

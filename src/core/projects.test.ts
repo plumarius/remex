@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { DEFAULT_SETTINGS } from "./config.ts";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ test("a valid config gives each project with its repo, in file order", async () 
       { name: "alpha", repo: { kind: "problem", note: "not a git clone" } },
       { name: "gone", repo: { kind: "problem", note: "path not found" } },
     ],
-    model: "sonnet",
+    settings: DEFAULT_SETTINGS,
   } as never);
 });
 

@@ -1,6 +1,7 @@
-// The sidebar: each project, and where it stands on GitHub.
+// The sidebar: each project, the focused time of the day, and where it stands on GitHub.
 //
 //   honk
+//     today: 1h 15m
 //     Hosted honk
 //     due in 30 days
 //     11 of 45 issues closed
@@ -9,6 +10,7 @@
 
 import { memo } from "react";
 import { ageLine, dueLine, type FactsState, isLate, issueCount, type Milestone, progressLine } from "../core/facts.ts";
+import { durationLine, focusedMinutes, type PomodoroEntry } from "../core/pomodoro.ts";
 import type { ProjectView } from "../core/projects.ts";
 import type { RemexState } from "../core/remex.ts";
 import { clockTime, type Day } from "../shared/day.ts";
@@ -18,11 +20,16 @@ const WIDTH = 30;
 /** The room inside the border, the padding, the indent of a fact, and a scrollbar. */
 const BAR_WIDTH = WIDTH - 7;
 
-type SidebarProps = Pick<RemexState, "projects" | "facts" | "today"> & { theme: Theme };
+type SidebarProps = Pick<RemexState, "projects" | "facts" | "today"> & {
+  /** The day's pomodoros. */
+  pomodoros: readonly PomodoroEntry[];
+  theme: Theme;
+};
 
 /** Memoized: a new chat line does not draw the sidebar again. */
-export const Sidebar = memo(function Sidebar({ projects, facts, today, theme }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ projects, facts, today, pomodoros, theme }: SidebarProps) {
   const c = theme.colors;
+  const focused = focusedMinutes(pomodoros);
   return (
     <box
       title=" projects "
@@ -42,6 +49,7 @@ export const Sidebar = memo(function Sidebar({ projects, facts, today, theme }: 
             <text fg={c.text}>
               <strong>{project.name}</strong>
             </text>
+            <FocusedToday minutes={focused.get(project.name) ?? 0} theme={theme} />
             <ProjectFacts project={project} facts={facts.get(project.name)} today={today} theme={theme} />
           </box>
         ))}
@@ -49,6 +57,11 @@ export const Sidebar = memo(function Sidebar({ projects, facts, today, theme }: 
     </box>
   );
 });
+
+/** "today: 1h 15m", the focused time of the day. A cut under one minute says nothing, so 0 shows no line. */
+function FocusedToday({ minutes, theme }: { minutes: number; theme: Theme }) {
+  return minutes > 0 ? <Fact text={`today: ${durationLine(minutes)}`} color="good" theme={theme} /> : null;
+}
 
 /** One fact, indented under the project name. A long one wraps, and stays indented. */
 function Fact({ text, color, theme }: { text: string; color: Role; theme: Theme }) {

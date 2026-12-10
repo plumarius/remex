@@ -1,10 +1,11 @@
 // The coach's side of a day: one Claude session per remex day, resumed on
 // each turn, and the day's transcript. Built after scribe's app/session.ts.
 
-import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Day, dayOf } from "../shared/day.ts";
 import type { Attempt, Claude } from "./claude.ts";
+import { appendLines, readJson, readLines, writeJson } from "./dataFiles.ts";
 import { type Message, promptFor } from "./coachMessages.ts";
 import { type DayStatus, lastDayBefore } from "./files.ts";
 
@@ -80,16 +81,7 @@ export class Coach {
 
   /** The messages of `day`, oldest first. */
   async transcript(day: Day): Promise<TranscriptEntry[]> {
-    const text = await readIfThere(this.#transcriptFile(day));
-    // A quit during a write can leave half a line at the end: skip any line
-    // that does not parse, so one bad line does not hide the whole day.
-    return (text ?? "").split("\n").flatMap((line) => {
-      try {
-        return [JSON.parse(line) as TranscriptEntry];
-      } catch {
-        return [];
-      }
-    });
+    return (await readLines(this.#transcriptFile(day))) as TranscriptEntry[];
   }
 
   /** The newest day file before `day`, such as "days/2026-12-08.md", or null. */
@@ -121,7 +113,7 @@ export class Coach {
   }
 
   async #readStatus(): Promise<Record<string, DayStatus>> {
-    return readJson(join(this.#dir, "status.json"));
+    return ((await readJson(join(this.#dir, "status.json"))) ?? {}) as Record<string, DayStatus>;
   }
 
   #transcriptFile(day: Day): string {
@@ -132,8 +124,12 @@ export class Coach {
     return join(this.#dir, "sessions.json");
   }
 
+  /**
+   * The session id of each day. A broken file reads as none: the coach then
+   * starts a new session, and loses the day's context, but still answers.
+   */
   async #readSessions(): Promise<Record<string, string>> {
-    return readJson(this.#sessionsFile());
+    return ((await readJson(this.#sessionsFile())) ?? {}) as Record<string, string>;
   }
 
   async #writeSessions(sessions: Record<string, string>): Promise<void> {
@@ -141,38 +137,6 @@ export class Coach {
   }
 
   async #append(day: Day, entries: TranscriptEntry[]): Promise<void> {
-    await mkdir(join(this.#dir, "transcripts"), { recursive: true });
-    await appendFile(this.#transcriptFile(day), entries.map((e) => `${JSON.stringify(e)}\n`).join(""));
+    await appendLines(this.#transcriptFile(day), entries);
   }
-}
-
-/** The text of `file`, or null when there is no such file. */
-async function readIfThere(file: string): Promise<string | null> {
-  try {
-    return await readFile(file, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
-  }
-}
-
-/**
- * The object in a JSON file of remex's own, or {} when there is none. Only a
- * hand edit can break such a file (writes go through a rename), and {} keeps
- * the coach working: it loses the day's session or status, and still answers.
- */
-async function readJson<T>(file: string): Promise<Record<string, T>> {
-  const text = await readIfThere(file);
-  if (text === null) return {};
-  try {
-    return JSON.parse(text);
-  } catch {
-    return {};
-  }
-}
-
-/** Writes a new file, then renames it: a quit halfway never leaves half a file. */
-async function writeJson(file: string, value: unknown): Promise<void> {
-  await writeFile(`${file}.next`, `${JSON.stringify(value, null, 2)}\n`);
-  await rename(`${file}.next`, file);
 }
