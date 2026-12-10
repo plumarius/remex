@@ -11,6 +11,7 @@ import { parseLocale, systemPrompt } from "./core/coachPrompt.ts";
 import { remexDir } from "./core/config.ts";
 import { readDayWork, readFacts, spawnGh } from "./core/github.ts";
 import { PomodoroStore } from "./core/pomodoroStore.ts";
+import { InputHistoryStore } from "./core/inputHistory.ts";
 import { loadProjects, settingsOf } from "./core/projects.ts";
 import { type ChatLine, Remex } from "./core/remex.ts";
 import { App } from "./tui/App.tsx";
@@ -54,6 +55,7 @@ const remex = await Remex.start(
     readDayWork: (repo, range) => readDayWork(gh, repo, range),
     coach,
     pomodoros: new PomodoroStore(dir),
+    history: new InputHistoryStore(dir),
     notify(message, title) {
       // It throws when the session is closing or the output is full. A banner
       // that cannot show is like a terminal without banners: the chat line

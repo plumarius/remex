@@ -28,6 +28,7 @@ export function testHost(
   dayWork: Record<string, DayWorkResult>;
   dayWorkCalls: { repo: string; milestone: number | null; from: Date; to: Date }[];
   fileTexts: Record<string, string>;
+  savedHistory: readonly string[];
 } {
   const host = {
     now: TEST_NOW,
@@ -89,6 +90,14 @@ export function testHost(
       running: async () => host.running,
       saveRunning: async (timer: Timer, seen: Date) => {
         host.running = timer.kind === "idle" ? null : { timer, seen };
+      },
+    },
+    /** What input-history.json holds. */
+    savedHistory: [] as readonly string[],
+    history: {
+      read: async () => [...host.savedHistory],
+      save: async (history: readonly string[]) => {
+        host.savedHistory = history;
       },
     },
   };
