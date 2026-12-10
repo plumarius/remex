@@ -64,4 +64,4 @@ Milestones and issues the coach wants created on GitHub for one project. The
 coach writes it to `REMEX_DIR/proposals/<name>.json`; remex shows it in full,
 and creates it only when the developer types `/create`. See
 `docs/adr/0001-coach-proposes-remex-creates.md`.
-_Avoid_: draft, plan, suggestion
+_Avoid_: draft, suggestion
