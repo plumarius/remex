@@ -18,6 +18,20 @@ export const INPUT_KEYS: KeyBinding[] = [
   { name: "linefeed", action: "newline" },
 ];
 
+/**
+ * What INPUT_KEYS does with `key`, or null for a key it does not bind:
+ *
+ *   inputAction({ name: "return" })              -> "submit"
+ *   inputAction({ name: "return", shift: true }) -> "newline"
+ *   inputAction({ name: "a" })                   -> null
+ */
+export function inputAction(key: { name: string; shift?: boolean; ctrl?: boolean; meta?: boolean }): string | null {
+  const binding = INPUT_KEYS.find(
+    (b) => b.name === key.name && !!b.shift === !!key.shift && !!b.ctrl === !!key.ctrl && !!b.meta === !!key.meta,
+  );
+  return binding?.action ?? null;
+}
+
 /** Control characters a paste must not insert. Tab and line breaks stay. */
 const CONTROLS = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
 

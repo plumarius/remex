@@ -14,11 +14,11 @@ import { argsHint, type Completion, type CompletionSources, completions, isComma
 import { timerLine } from "../core/pomodoro.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
 import { type HistorySpot, shownLine, step } from "./history.ts";
-import { INPUT_KEYS, pastedText } from "./input.ts";
+import { INPUT_KEYS, inputAction, pastedText } from "./input.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
 import { markdownStyles } from "./markdown.ts";
 import { SIDEBAR_WIDTH, Sidebar } from "./Sidebar.tsx";
-import { CompletionList, completionListHeight } from "./CompletionList.tsx";
+import { CompletionList } from "./CompletionList.tsx";
 import type { Role, Theme } from "./theme.ts";
 
 /** What the screen calls on remex. */
@@ -199,10 +199,10 @@ function InputBar({
         <CompletionList
           matches={choice.current.matches}
           selected={choice.current.selected}
-          // The labels line up with the word: the list's border and "> " come before them.
-          left={INPUT_PADDING + PROMPT.length + choice.current.column - 3}
-          // An absolute child counts from inside the border: the list ends above the chat's border.
-          top={-2 - completionListHeight(choice.current.matches.length)}
+          anchor={INPUT_PADDING + PROMPT.length + choice.current.column}
+          // An absolute child counts from inside the border: -1 is the input's
+          // top border, and -2 the chat's bottom border.
+          above={-2}
           maxWidth={width - 2}
           theme={theme}
         />
@@ -223,16 +223,18 @@ function InputBar({
         placeholderColor={c.muted}
         backgroundColor={c.panel}
         focusedBackgroundColor={c.panel}
-        onContentChange={() => setText(input.current?.plainText ?? "")}
+        onContentChange={() => {
+          const now = input.current?.plainText ?? "";
+          // The list is open only while the input holds its selected match:
+          // any edit, typed or pasted, goes on from the match and closes it.
+          const open = choice.current;
+          if (open && open.matches[open.selected]?.line !== now) choice.current = null;
+          setText(now);
+        }}
         onCursorChange={cursorMoved}
         onPaste={(event) => {
           // Some terminals paste line breaks as "\r": insert the text cleaned.
           event.preventDefault();
-          // A paste goes on from the match, like typing: the list closes.
-          if (choice.current) {
-            choice.current = null;
-            cursorMoved();
-          }
           input.current?.insertText(pastedText(event.bytes));
         }}
         onKeyDown={(key) => {
@@ -242,7 +244,7 @@ function InputBar({
           if (choice.current !== before) cursorMoved();
           if (key.defaultPrevented) return;
           if (key.name !== "up" && key.name !== "down") return;
-          if (key.ctrl || key.meta || key.shift || !input.current) return;
+          if (key.ctrl || key.meta || key.shift) return;
           const direction = key.name === "up" ? "older" : "newer";
           if (moveInHistory(input.current, history, spot, direction)) key.preventDefault();
         }}
@@ -294,9 +296,8 @@ function completeKey(
       putIn(box, open.typed.text, open.typed.cursor);
       return true;
     }
-    // Enter only closes the list. The keys that start a new line still do.
-    const enter = key.name === "return" || key.name === "kpenter";
-    return enter && !key.shift && !key.ctrl && !key.meta;
+    // The send key only closes the list. The keys that start a new line still do.
+    return inputAction(key) === "submit";
   }
   if (key.name !== "tab" || key.ctrl || key.meta) return false;
   const text = box.plainText;

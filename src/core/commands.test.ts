@@ -53,7 +53,7 @@ test("Tab completes a command name, prefix matches first, then fuzzy ones", () =
 
 test("a completed command goes in with a space after it and the cursor after the space", () => {
   const [first] = completions("/pom", 4, sources);
-  expect(first).toMatchObject({ line: "/pomodoro ", cursor: 10, label: "/pomodoro", highlights: [1, 2, 3] });
+  expect(first).toMatchObject({ line: "/pomodoro ", cursor: 10, label: "/pomodoro", highlights: [0, 1, 2, 3] });
   expect(first?.detail).toBe("Start a focus block on a project");
   expect(completions("  /qu", 5, sources)[0]).toMatchObject({ line: "  /quit ", cursor: 8 });
 });

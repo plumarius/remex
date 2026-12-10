@@ -144,12 +144,12 @@ export function completions(line: string, cursor: number, sources: CompletionSou
 
   // The first word of a command line is the command's name.
   if (before.trim() === "" && isCommand(word)) {
-    return rank(word.slice(1), Object.keys(COMMANDS)).map(({ name, positions }) => ({
-      ...put(`/${name}`),
-      label: `/${name}`,
-      // The label starts with "/", so the name's positions move by one.
-      highlights: positions.map((p) => p + 1),
-      detail: lookup(name)?.summary,
+    const names = Object.keys(COMMANDS).map((name) => `/${name}`);
+    return rank(word, names).map(({ name, positions }) => ({
+      ...put(name),
+      label: name,
+      highlights: positions,
+      detail: lookup(name.slice(1))?.summary,
     }));
   }
 
@@ -157,7 +157,7 @@ export function completions(line: string, cursor: number, sources: CompletionSou
   const head = /^\s*\/(\S+)\s+(.*)$/s.exec(before);
   const spec = head ? lookup(head[1] ?? "") : undefined;
   if (!head || !spec) return [];
-  const index = (head[2] ?? "").split(/\s+/).filter((w) => w !== "").length;
+  const index = splitArgs(head[2] ?? "", spec.args.length).length;
   const source = spec.args[index]?.values;
   if (!source) return [];
   return rank(word, sources[source]).map(({ name, positions }) => ({ ...put(name), label: name, highlights: positions }));
@@ -176,28 +176,22 @@ function wordAt(line: string, cursor: number): { before: string; word: string; a
   return { before: line.slice(0, start), word: line.slice(start, end), after: line.slice(end) };
 }
 
-type Ranked = { name: string; positions: number[] };
-
 /**
  * The names that match `query`, best first: those that start with it, by
  * name, then the other fuzzy matches, by score (see fuzzy.ts). Case is ignored.
  *
  *   rank("s", ["close", "quit", "stop"]) -> stop (a prefix), then close
  */
-function rank(query: string, names: readonly string[]): Ranked[] {
-  const prefix: Ranked[] = [];
-  const rest: (Ranked & { score: number })[] = [];
-  for (const name of names) {
-    const match = fuzzyMatch(query, name);
-    if (!match) continue;
-    // A prefix match covers the first characters of the name, one after the other.
-    if (match.positions.every((p, i) => p === i)) prefix.push({ name, positions: match.positions });
-    else rest.push({ name, ...match });
-  }
-  const byName = (a: Ranked, b: Ranked) => a.name.localeCompare(b.name);
-  prefix.sort(byName);
-  rest.sort((a, b) => b.score - a.score || byName(a, b));
-  return [...prefix, ...rest.map(({ name, positions }) => ({ name, positions }))];
+function rank(query: string, names: readonly string[]): { name: string; positions: number[] }[] {
+  return names
+    .flatMap((name) => {
+      const match = fuzzyMatch(query, name);
+      if (!match) return [];
+      // A prefix match covers the first characters of the name, one after the other.
+      const prefix = match.positions.every((p, i) => p === i);
+      return [{ name, positions: match.positions, score: prefix ? Number.POSITIVE_INFINITY : match.score }];
+    })
+    .sort((a, b) => (a.score === b.score ? a.name.localeCompare(b.name) : b.score - a.score));
 }
 
 function lookup(name: string): CommandSpec | undefined {
