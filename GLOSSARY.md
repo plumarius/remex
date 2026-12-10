@@ -58,3 +58,10 @@ The most recent day before today that remex was used on, with pomodoros or a
 conversation, that was never closed. The next opening offers once to close
 it. A day without remex is a pause, never a day left open.
 _Avoid_: missed day, unfinished day
+
+**Proposal**:
+Milestones and issues the coach wants created on GitHub for one project. The
+coach writes it to `REMEX_DIR/proposals/<name>.json`; remex shows it in full,
+and creates it only when the developer types `/create`. See
+`docs/adr/0001-coach-proposes-remex-creates.md`.
+_Avoid_: draft, plan, suggestion
