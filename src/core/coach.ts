@@ -1,13 +1,12 @@
 // The coach's side of a day: one Claude session per remex day, resumed on
 // each turn, and the day's transcript. Built after scribe's app/session.ts.
 
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Day, dayOf } from "../shared/day.ts";
 import type { Attempt, Claude } from "./claude.ts";
-import { appendLines, readIfThere, readJson, readLines, writeJson } from "./dataFiles.ts";
+import { appendLines, listNames, readIfThere, readJson, readLines, writeJson } from "./dataFiles.ts";
 import { type Message, promptFor } from "./coachMessages.ts";
-import { type DayStatus, lastDayBefore } from "./files.ts";
+import { type DayStatus, daysIn, lastDayBefore } from "./files.ts";
 
 /** One message of a day's transcript. */
 export interface TranscriptEntry {
@@ -86,16 +85,12 @@ export class Coach {
 
   /** The newest day file before `day`, such as "days/2026-12-08.md", or null. */
   async lastDayFile(day: Day): Promise<string | null> {
-    let names: string[];
-    try {
-      names = await readdir(join(this.#dir, "days"));
-    } catch (err) {
-      // No days folder yet, or a file in its place: no day to read.
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || code === "ENOTDIR") return null;
-      throw err;
-    }
-    return lastDayBefore(names, day);
+    return lastDayBefore(await listNames(join(this.#dir, "days")), day);
+  }
+
+  /** The days with a transcript, oldest first. */
+  async transcriptDays(): Promise<Day[]> {
+    return daysIn(await listNames(join(this.#dir, "transcripts")), ".jsonl");
   }
 
   /** Whether the file `path`, relative to REMEX_DIR, exists, such as "projects/honk.md". */
@@ -142,6 +137,8 @@ export class Coach {
   }
 
   async #append(day: Day, entries: TranscriptEntry[]): Promise<void> {
+    // No file for nothing: a day with only a failed opening has no conversation.
+    if (entries.length === 0) return;
     await appendLines(this.#transcriptFile(day), entries);
   }
 }

@@ -91,3 +91,19 @@ function githubParts(day: ProjectDay | undefined): string[] {
         : `${issuesClosed} issues of ${title} closed`;
   return [split, issues];
 }
+
+/**
+ * What a day left open holds, in a few words, for the offer to close it.
+ * `talked` says that the developer wrote to the coach that day.
+ *
+ *   "3 pomodoros on honk and 1 on big"
+ *   "no pomodoros, a conversation with the coach"
+ *   "no pomodoros, remex was only started"
+ */
+export function leftOpenSummary(entries: readonly PomodoroEntry[], talked: boolean): string {
+  if (entries.length === 0) return talked ? "no pomodoros, a conversation with the coach" : "no pomodoros, remex was only started";
+  const counts = new Map<string, number>();
+  for (const { project } of entries) counts.set(project, (counts.get(project) ?? 0) + 1);
+  const parts = [...counts].map(([project, n], i) => `${n}${i === 0 ? (n === 1 ? " pomodoro" : " pomodoros") : ""} on ${project}`);
+  return parts.length === 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}

@@ -75,3 +75,12 @@ test("a running.json of another shape reads as no timer", async () => {
   await Bun.write(join(dir, "pomodoros", "running.json"), "{}");
   expect(await s.running()).toBeNull();
 });
+
+test("the days with pomodoros, oldest first, and none before the first", async () => {
+  const { store: s } = await store();
+  expect(await s.days()).toEqual([]);
+  await s.record(entry(new Date(2026, 11, 9, 10, 0)));
+  await s.record(entry(new Date(2026, 11, 7, 10, 0)));
+  await s.saveRunning({ kind: "break", end: new Date(2026, 11, 9, 10, 30) }, new Date(2026, 11, 9, 10, 26));
+  expect(await s.days()).toEqual(["2026-12-07", "2026-12-09"] as Day[]);
+});

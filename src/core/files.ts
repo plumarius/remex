@@ -3,16 +3,18 @@
 //   days/2026-12-09.md   the plan of the day under "## Plan", and the record of the
 //                        day from /close under "## What happened" and after
 //   projects/honk.md     where the project is going: destination, out of scope, decisions
-//   status.json          { "2026-12-09": "open" }: which days the coach opened
+//   status.json          { "2026-12-09": "open" }: which days the coach opened, and
+//                        which left-open days it offered to close
 
 import type { Day } from "../shared/day.ts";
 import type { ProjectName } from "./config.ts";
 
 /**
  * Where a day stands. "new": the coach has not opened it yet. "open": the
- * coach opened it with the plan question.
+ * coach opened it with the plan question. "close offered": a later opening
+ * offered to close it, so no opening offers it again.
  */
-export type DayStatus = "new" | "open";
+export type DayStatus = "new" | "open" | "close offered";
 
 /** The day's file, relative to REMEX_DIR: "days/2026-12-09.md". */
 export function dayFile(day: Day): string {
@@ -25,10 +27,21 @@ export function dayFile(day: Day): string {
  *   lastDayBefore(["2026-12-07.md", "2026-12-09.md", "notes.md"], "2026-12-09") -> "days/2026-12-07.md"
  */
 export function lastDayBefore(names: readonly string[], day: Day): string | null {
-  // "2026-12-07.md" sorts by date as text.
-  const earlier = names.filter((name) => /^\d{4}-\d{2}-\d{2}\.md$/.test(name) && name < `${day}.md`).sort();
-  const last = earlier.at(-1);
-  return last === undefined ? null : `days/${last}`;
+  const last = daysIn(names, ".md").filter((d) => d < day).at(-1);
+  return last === undefined ? null : dayFile(last);
+}
+
+/**
+ * The days that `names` (file names) are named after, oldest first:
+ *
+ *   daysIn(["2026-12-09.jsonl", "2026-12-07.jsonl", "running.json"], ".jsonl") -> ["2026-12-07", "2026-12-09"]
+ */
+export function daysIn(names: readonly string[], extension: string): Day[] {
+  // "2026-12-07" sorts by date as text.
+  return names
+    .filter((name) => name.endsWith(extension) && /^\d{4}-\d{2}-\d{2}$/.test(name.slice(0, -extension.length)))
+    .map((name) => name.slice(0, -extension.length) as Day)
+    .sort();
 }
 
 /** A project's file, relative to REMEX_DIR: "projects/honk.md". */

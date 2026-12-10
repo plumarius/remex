@@ -17,7 +17,7 @@ export type Message =
    * The first start of remex on a day: the coach speaks first. `lastDay` is
    * the newest day file before it, such as "days/2026-12-08.md".
    */
-  | { kind: "opening"; at: Date; facts: string; lastDay: string | null; destination: Destination }
+  | { kind: "opening"; at: Date; facts: string; lastDay: string | null; destination: Destination; leftOpen: LeftOpen | null }
   /** A later start on the same day. */
   | { kind: "welcome back"; at: Date; facts: string }
   /**
@@ -25,6 +25,15 @@ export type Message =
    * day file already holds the record, from an earlier /close.
    */
   | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean };
+
+/** The most recent day remex was used on, when it was never closed: the opening offers to close it. */
+export interface LeftOpen {
+  day: Day;
+  /** What it holds, such as "3 pomodoros on honk". */
+  summary: string;
+  /** Its facts, from closeFactsBlock, for a close. */
+  dayFacts: string;
+}
 
 /** The first project, and whether its destination file exists yet. */
 export interface Destination {
@@ -85,10 +94,12 @@ export function promptFor(message: Message): string {
         ...(message.lastDay === null ? [] : [message.lastDay]),
         ...(destination.exists ? [file] : []),
       ];
+      const { leftOpen } = message;
       return [
         `${time} remex started. This is the first start of the day ${day}.`,
         facts,
-        `Open the day. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
+        ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
+        `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
         "Then say 2 to 4 sentences: one concrete fact about the first project, one line for each other project, and one question: what does the developer want done by the end of today?",
         "When a project's facts could not be read, say so in plain words, with no numbers for it.",
         ...(message.lastDay === null
@@ -104,7 +115,7 @@ export function promptFor(message: Message): string {
       return [
         `${time} remex started again, later the same day.`,
         facts,
-        `Welcome the developer back in at most 2 short sentences, such as one about the plan of the day: read it under "## Plan" in ${dayFile(dayOf(message.at))}, if it exists. Do not open the day again, and do not repeat the facts.`,
+        `Welcome the developer back in at most 2 short sentences, such as one about the plan of the day: read it under "## Plan" in ${dayFile(dayOf(message.at))}, if it exists. Do not open the day again, and do not repeat the facts. If the day has no plan yet, end with one question: what does the developer want done by the end of today? Save the answer as the plan.`,
       ].join("\n\n");
     case "close": {
       const file = dayFile(message.day);
@@ -120,6 +131,15 @@ export function promptFor(message: Message): string {
     default:
       return message satisfies never;
   }
+}
+
+/** The offer to close a day left open, which comes before today's opening. */
+function leftOpenLines({ day, summary, dayFacts }: LeftOpen): string[] {
+  return [
+    `The day ${day} was left open: ${summary}, and no record saved. Before today's opening, offer to close it, in one sentence with that fact, such as "${day} was left open: ${summary}, no record saved. Do you want to close it now?" Ask only that, and stop.`,
+    `If the developer says yes, close the day ${day} as your rules describe, with its facts below, and save its record in ${dayFile(day)}. Once it is saved, go on with today's opening. If the developer says no, do not offer it again, and go on with today's opening.`,
+    `The facts of the day ${day}, from remex:\n${dayFacts}`,
+  ];
 }
 
 /** "a", "a and b", "a, b and c". */

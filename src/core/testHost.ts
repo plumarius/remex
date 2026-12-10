@@ -9,7 +9,7 @@ import type { DayWorkResult } from "./github.ts";
 import type { PomodoroEntry, Timer } from "./pomodoro.ts";
 import type { Running } from "./pomodoroStore.ts";
 import type { Host } from "./remex.ts";
-import { dayOf } from "../shared/day.ts";
+import { type Day, dayOf } from "../shared/day.ts";
 
 /** 2026-12-09 at 10:40 local time, a Wednesday. */
 export const TEST_NOW = new Date(2026, 11, 9, 10, 40);
@@ -78,9 +78,11 @@ export function testHost(
       lastDayFile: async () => null,
       hasFile: async (path: string) => host.files.has(path),
       readFile: async (path: string) => host.fileTexts[path] ?? null,
+      transcriptDays: async () => Object.keys(host.transcripts).sort() as Day[],
     },
     pomodoros: {
       entries: async (day: string) => host.pomodoroEntries.filter((e) => dayOf(new Date(e.start)) === day),
+      days: async () => [...new Set(host.pomodoroEntries.map((e) => dayOf(new Date(e.start))))].sort(),
       record: async (entry: PomodoroEntry) => {
         host.pomodoroEntries.push(entry);
       },

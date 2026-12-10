@@ -3,6 +3,7 @@ import type { TurnResult } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import { DEFAULT_SETTINGS, type ProjectName } from "./config.ts";
 import type { DayStatus } from "./files.ts";
+import type { PomodoroEntry } from "./pomodoro.ts";
 import type { Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 import { Remex } from "./remex.ts";
@@ -20,7 +21,7 @@ const OPEN: Record<string, DayStatus> = { "2026-12-09": "open" };
 async function startAt(now: Date, statuses: Record<string, DayStatus> = {}, startup = ONE_PROJECT) {
   const host = testHost();
   host.now = now;
-  host.statuses = statuses;
+  host.statuses = { ...statuses };
   const remex = await Remex.start(host, startup);
   const kinds = () => host.messages.map((message) => message.kind);
   return { host, remex, kinds };
@@ -251,7 +252,7 @@ test("quitting and starting again before the end continues the countdown", async
   await settle();
 
   const host = testHost();
-  host.statuses = OPEN;
+  host.statuses = { ...OPEN };
   host.running = first.host.running;
   host.now = at(9);
   const remex = await Remex.start(host, ONE_PROJECT);
@@ -267,7 +268,7 @@ test("starting again after the end records the pomodoro as cut, up to when remex
   await settle();
 
   const host = testHost();
-  host.statuses = OPEN;
+  host.statuses = { ...OPEN };
   host.running = first.host.running;
   host.now = at(50);
   const remex = await Remex.start(host, ONE_PROJECT);
@@ -315,7 +316,7 @@ test("after the computer slept past the end, the pomodoro counts up to the last 
 
 test("a broken running.json does not hide the day's record", async () => {
   const host = testHost();
-  host.statuses = OPEN;
+  host.statuses = { ...OPEN };
   host.pomodoros.running = async () => {
     throw new Error("EACCES");
   };
@@ -343,7 +344,7 @@ test("the end of the break sends the second notification; /stop and a restart se
   remex.quit();
   await settle();
   const restarted = testHost();
-  restarted.statuses = OPEN;
+  restarted.statuses = { ...OPEN };
   restarted.running = host.running;
   restarted.now = at(80);
   const again = await Remex.start(restarted, ONE_PROJECT);
@@ -402,7 +403,7 @@ test("/close uses the current milestone of the facts", async () => {
       facts: { milestone: { number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }, lastChange: null },
     },
   });
-  host.statuses = OPEN;
+  host.statuses = { ...OPEN };
   host.dayWork["me/honk"] = { ok: true, work: { merged: 3, inMilestone: 1, issuesClosed: 1 } };
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.refreshFacts();
@@ -461,5 +462,104 @@ test("a failed GitHub read at the close shows its error", async () => {
   remex.submit("/close");
   await settle();
   await settle();
-  expect(timerLines(remex)).toContain("cannot read the day of honk from GitHub: no day work for 'me/honk'");
+  expect(timerLines(remex)).toContain("cannot read 2026-12-09 of honk from GitHub: no day work for 'me/honk'");
+});
+
+// A day left open (#10).
+
+/** The opening that a start at 09:00 on 2026-12-10 sends, after `setup` filled the host. */
+async function nextMorning(setup: (host: ReturnType<typeof testHost>) => void) {
+  const host = testHost();
+  host.now = new Date(2026, 11, 10, 9, 0);
+  host.statuses = { ...OPEN };
+  setup(host);
+  const remex = await Remex.start(host, ONE_PROJECT);
+  await remex.open();
+  const opening = host.messages.find((m) => m.kind === "opening");
+  return { host, leftOpen: opening?.kind === "opening" ? opening.leftOpen : undefined };
+}
+
+const POMODORO_YESTERDAY: PomodoroEntry = {
+  project: "honk" as ProjectName,
+  intention: "login",
+  start: new Date(2026, 11, 9, 10, 0).toISOString(),
+  minutes: 25,
+  cut: false,
+};
+
+test("after a day with pomodoros and no /close, the next opening offers to close it, with its facts", async () => {
+  const { host, leftOpen } = await nextMorning((h) => {
+    h.pomodoroEntries = [POMODORO_YESTERDAY, { ...POMODORO_YESTERDAY, start: new Date(2026, 11, 9, 11, 0).toISOString() }];
+  });
+  expect(leftOpen?.day).toBe("2026-12-09" as Day);
+  expect(leftOpen?.summary).toBe("2 pomodoros on honk");
+  expect(leftOpen?.dayFacts).toContain("honk | focused 50m in 2 pomodoros");
+  // The GitHub facts of that day, not of today.
+  expect(host.dayWorkCalls[0]).toMatchObject({ from: new Date(2026, 11, 9, 4, 0), to: new Date(2026, 11, 10, 4, 0) });
+  // Offered once: the day is marked.
+  expect(host.statuses["2026-12-09"]).toBe("close offered");
+});
+
+test("a day with only a conversation counts as used", async () => {
+  const { leftOpen } = await nextMorning((h) => {
+    h.transcripts["2026-12-09"] = [{ from: "you", text: "hi", at: new Date(2026, 11, 9, 10, 0).toISOString() }];
+  });
+  expect(leftOpen?.summary).toBe("no pomodoros, a conversation with the coach");
+});
+
+test("a day offered once, by a no or a yes, is not offered again", async () => {
+  const { leftOpen } = await nextMorning((h) => {
+    h.pomodoroEntries = [POMODORO_YESTERDAY];
+    h.statuses["2026-12-09"] = "close offered";
+  });
+  expect(leftOpen).toBeNull();
+});
+
+test("a closed day is not offered", async () => {
+  const { leftOpen } = await nextMorning((h) => {
+    h.pomodoroEntries = [POMODORO_YESTERDAY];
+    h.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## What happened\n25m focused.\n";
+  });
+  expect(leftOpen).toBeNull();
+});
+
+test("a day without remex is never mentioned", async () => {
+  const { leftOpen } = await nextMorning(() => {});
+  expect(leftOpen).toBeNull();
+});
+
+test("only the most recent day used is looked at: an older open day is not dug up", async () => {
+  const { leftOpen } = await nextMorning((h) => {
+    h.pomodoroEntries = [{ ...POMODORO_YESTERDAY, start: new Date(2026, 11, 7, 10, 0).toISOString() }, POMODORO_YESTERDAY];
+    h.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## What happened\n25m focused.\n";
+  });
+  expect(leftOpen).toBeNull();
+});
+
+test("an opening that failed does not mark the day as offered", async () => {
+  const host = testHost();
+  host.now = new Date(2026, 11, 10, 9, 0);
+  host.pomodoroEntries = [POMODORO_YESTERDAY];
+  host.coach.turn = async () => ({ ok: false, error: "no network" });
+  const remex = await Remex.start(host, ONE_PROJECT);
+  await remex.open();
+  expect(host.statuses["2026-12-09"]).toBeUndefined();
+});
+
+test("the facts of a day left open do not show a pomodoro that runs today", async () => {
+  const host = testHost();
+  host.now = new Date(2026, 11, 10, 9, 0);
+  host.pomodoroEntries = [POMODORO_YESTERDAY];
+  const remex = await Remex.start(host, ONE_PROJECT);
+  remex.submit("/pomodoro honk today's work");
+  await remex.open();
+  const opening = host.messages.find((m) => m.kind === "opening");
+  expect(opening?.kind === "opening" && opening.leftOpen?.dayFacts).not.toContain("running now");
+});
+
+test("a day whose transcript has only the coach's lines was only started", async () => {
+  const { leftOpen } = await nextMorning((h) => {
+    h.transcripts["2026-12-09"] = [{ from: "coach", text: "Morning.", at: new Date(2026, 11, 9, 10, 0).toISOString() }];
+  });
+  expect(leftOpen?.summary).toBe("no pomodoros, remex was only started");
 });

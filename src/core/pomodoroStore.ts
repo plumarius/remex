@@ -6,7 +6,8 @@
 
 import { join } from "node:path";
 import { type Day, dayOf } from "../shared/day.ts";
-import { appendLines, readJson, readLines, removeFile, writeJson } from "./dataFiles.ts";
+import { appendLines, listNames, readJson, readLines, removeFile, writeJson } from "./dataFiles.ts";
+import { daysIn } from "./files.ts";
 import type { PomodoroEntry, Timer } from "./pomodoro.ts";
 
 /** The running timer as saved, with the last time remex was known to run. */
@@ -26,6 +27,11 @@ export class PomodoroStore {
   /** The pomodoros of `day`, oldest first. */
   async entries(day: Day): Promise<PomodoroEntry[]> {
     return (await readLines(this.#dayFile(day))) as PomodoroEntry[];
+  }
+
+  /** The days with pomodoros, oldest first. */
+  async days(): Promise<Day[]> {
+    return daysIn(await listNames(this.#dir), ".jsonl");
   }
 
   /**

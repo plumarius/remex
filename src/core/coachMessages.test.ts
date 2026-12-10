@@ -82,14 +82,14 @@ test("a typed line ends the prompt, after the facts", () => {
 });
 
 test("the opening asks for the plan and names the files to read", () => {
-  const prompt = promptFor({ kind: "opening", at: AT, facts: "honk | no milestone", lastDay: "days/2026-12-08.md", destination: NO_FILE });
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "honk | no milestone", lastDay: "days/2026-12-08.md", destination: NO_FILE, leftOpen: null });
   expect(prompt).toStartWith("[10:40] remex started. This is the first start of the day 2026-12-09.\n\nFacts from remex:\nhonk | no milestone");
   expect(prompt).toContain("First read context.md and days/2026-12-08.md, if they exist.");
   expect(prompt).toContain('save it under "## Plan" in days/2026-12-09.md.');
 });
 
 test("on the first day there is no day file to read", () => {
-  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: null, destination: NO_FILE });
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: null, destination: NO_FILE, leftOpen: null });
   expect(prompt).toContain("First read context.md, if it exists.");
 });
 
@@ -99,10 +99,12 @@ test("a later start gets a welcome back, not a new opening", () => {
   // It reads the plan, and does not ask for a new one.
   expect(prompt).toContain('read it under "## Plan" in days/2026-12-09.md, if it exists');
   expect(prompt).not.toContain("save it under");
+  // A day whose opening only made an offer, or was cut short, still gets its plan.
+  expect(prompt).toContain("If the day has no plan yet, end with one question");
 });
 
 test("with no destination file, the opening offers to define it once the plan is saved", () => {
-  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: null, destination: NO_FILE });
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: null, destination: NO_FILE, leftOpen: null });
   expect(prompt).toContain("honk has no projects/honk.md yet. Once the plan is saved, offer to define where honk is going, as described in your rules. Make the offer in one sentence.");
   expect(prompt).toContain('If the developer says "not now", do not offer it again today.');
   expect(prompt).not.toContain("First read context.md and projects/honk.md");
@@ -110,7 +112,7 @@ test("with no destination file, the opening offers to define it once the plan is
 
 test("with a destination file, the opening reads it and sets ideas against it", () => {
   const destination = { ...NO_FILE, exists: true };
-  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: "days/2026-12-08.md", destination });
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: "days/2026-12-08.md", destination, leftOpen: null });
   expect(prompt).toContain("First read context.md, days/2026-12-08.md and projects/honk.md, if they exist.");
   expect(prompt).toContain("projects/honk.md says where honk is going. Set new ideas against it today.");
   expect(prompt).not.toContain("offer to define");
@@ -128,6 +130,17 @@ test("/close sends the facts of the day, and asks for the close, or to show a re
 });
 
 test("the opening asks for the resume notes of the last day file", () => {
-  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: "days/2026-12-08.md", destination: NO_FILE });
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: "days/2026-12-08.md", destination: NO_FILE, leftOpen: null });
   expect(prompt).toContain("When days/2026-12-08.md has resume notes, say in a few words where the developer wanted to restart.");
+});
+
+test("a day left open: the offer comes first, in one sentence, with its facts for a close", () => {
+  const leftOpen = { day: "2026-12-08" as Day, summary: "3 pomodoros on honk", dayFacts: "The day 2026-12-08, ..." };
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: "days/2026-12-08.md", destination: NO_FILE, leftOpen });
+  expect(prompt).toContain('"2026-12-08 was left open: 3 pomodoros on honk, no record saved. Do you want to close it now?" Ask only that, and stop.');
+  expect(prompt).toContain("save its record in days/2026-12-08.md. Once it is saved, go on with today's opening.");
+  expect(prompt).toContain("If the developer says no, do not offer it again");
+  expect(prompt).toContain("The facts of the day 2026-12-08, from remex:\nThe day 2026-12-08, ...");
+  expect(prompt).toContain("Today's opening, after the developer answered the offer. First read");
+  expect(prompt.indexOf("left open")).toBeLessThan(prompt.indexOf("Today's opening"));
 });
