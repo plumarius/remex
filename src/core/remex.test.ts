@@ -353,7 +353,7 @@ test("the end of the break sends the second notification; /stop and a restart se
 });
 
 test('with "notifications": false, no notification is sent', async () => {
-  const quiet: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, notifications: false } };
+  const quiet: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, pomodoro: { ...DEFAULT_SETTINGS.pomodoro, notifications: false } } };
   const { host, remex } = await startAt(at(0), OPEN, quiet);
   remex.submit("/pomodoro honk server login");
   runTo(remex, host, at(30));
@@ -362,7 +362,7 @@ test('with "notifications": false, no notification is sent', async () => {
 });
 
 test("work and its break that end in one tick send one banner, the newest", async () => {
-  const short: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, breakMinutes: 1 } };
+  const short: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, pomodoro: { ...DEFAULT_SETTINGS.pomodoro, breakMinutes: 1 } } };
   const { host, remex } = await startAt(at(0), OPEN, short);
   remex.submit("/pomodoro honk server login");
   runTo(remex, host, new Date(at(24).getTime() + 50_000));

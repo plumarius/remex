@@ -1,11 +1,19 @@
-// The user's config file, REMEX_DIR/config.json. The user edits it by hand;
-// EXAMPLE_CONFIG below shows its form.
+// The user's config file, REMEX_DIR/config.json. The user edits it by hand.
+// It has one section for each feature, and every key but `projects` has a
+// default:
+//
+//   {
+//     "projects": [{ "name": "honk", "path": "~/code/honk" }],
+//     "coach": { "model": "sonnet", "language": "en" },
+//     "pomodoro": { "workMinutes": 25, "breakMinutes": 5, "notifications": true }
+//   }
 //
 // parseConfig checks the text and builds the config. It does no I/O, so it is
 // tested with plain strings. loadConfig reads the file.
 
 import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { isLocale, type Locale, LOCALES } from "./coachPrompt.ts";
 
 /** The name the user types in commands and the sidebar shows, such as "honk". */
 export type ProjectName = string & { readonly __brand: "ProjectName" };
@@ -22,12 +30,22 @@ interface Config {
   settings: Settings;
 }
 
-/** The keys of config.json besides the projects. Each has a default. */
+/** The sections of config.json besides the projects, one per feature. */
 export interface Settings {
+  coach: CoachSettings;
+  pomodoro: PomodoroSettings;
+}
+
+export interface CoachSettings {
   /** The Claude model the coach uses, such as "sonnet". */
   model: string;
+  /** The language the coach answers in. */
+  language: Locale;
+}
+
+export interface PomodoroSettings {
   /** The length of a pomodoro's work part. */
-  pomodoroMinutes: number;
+  workMinutes: number;
   /** The length of the break after it. */
   breakMinutes: number;
   /** Whether the end of a pomodoro and of a break shows a desktop notification. */
@@ -35,7 +53,18 @@ export interface Settings {
 }
 
 /** The settings when the config leaves them out, or when there is no config. */
-export const DEFAULT_SETTINGS: Settings = { model: "sonnet", pomodoroMinutes: 25, breakMinutes: 5, notifications: true };
+export const DEFAULT_SETTINGS: Settings = {
+  coach: { model: "sonnet", language: "en" },
+  pomodoro: { workMinutes: 25, breakMinutes: 5, notifications: true },
+};
+
+/** The keys of an older config.json, and where they went. */
+const MOVED_KEYS: Record<string, string> = {
+  model: "coach.model",
+  pomodoroMinutes: "pomodoro.workMinutes",
+  breakMinutes: "pomodoro.breakMinutes",
+  notifications: "pomodoro.notifications",
+};
 
 /** The example the chat shows when there is no config file. */
 export const EXAMPLE_CONFIG = `{
@@ -69,61 +98,110 @@ function expandHome(path: string, home: string): string {
  *   parseConfig('{"projects": [{}]}', ...) -> { kind: "invalid", problem: "project 1 has no 'name'" }
  */
 export function parseConfig(text: string, { file, home }: { file: string; home: string }): ConfigResult {
-  const invalid = (problem: string): ConfigResult => ({ kind: "invalid", file, problem });
-
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch (err) {
-    return invalid(`not valid JSON: ${(err as Error).message}`);
+    return { kind: "invalid", file, problem: `not valid JSON: ${(err as Error).message}` };
   }
-  if (!isObject(data)) return invalid("expected an object with 'projects'");
-  if (!Array.isArray(data.projects)) return invalid("expected a list in 'projects'");
+  try {
+    if (!isObject(data)) fail("expected an object with 'projects'");
+    for (const key of Object.keys(data)) {
+      const moved = MOVED_KEYS[key];
+      if (moved !== undefined) fail(`'${key}' moved to '${moved}'`);
+    }
+    onlyKeys(data, ["projects", "coach", "pomodoro"], (key) => `'${key}'`);
+    const projects = readProjects(data.projects, home);
+    const settings = { coach: readCoach(sectionOf(data, "coach")), pomodoro: readPomodoro(sectionOf(data, "pomodoro")) };
+    return { kind: "ok", config: { projects, settings } };
+  } catch (err) {
+    if (err instanceof ConfigProblem) return { kind: "invalid", file, problem: err.message };
+    throw err;
+  }
+}
 
+/** The first problem in config.json, said so the user can fix it. */
+class ConfigProblem extends Error {}
+
+function fail(problem: string): never {
+  throw new ConfigProblem(problem);
+}
+
+function readProjects(value: unknown, home: string): ProjectConfig[] {
+  if (!Array.isArray(value)) fail("expected a list in 'projects'");
   const projects: ProjectConfig[] = [];
-  for (const [i, entry] of data.projects.entries()) {
+  for (const [i, entry] of value.entries()) {
     const which = `project ${i + 1}`;
-    if (!isObject(entry)) return invalid(`${which} is not an object`);
+    if (!isObject(entry)) fail(`${which} is not an object`);
+    onlyKeys(entry, ["name", "path"], (key) => `'${key}' in ${which}`);
     const { name: rawName = "", path: rawPath = "" } = entry;
-    if (typeof rawName !== "string") return invalid(`expected text in 'name' of ${which}`);
+    if (typeof rawName !== "string") fail(`expected text in 'name' of ${which}`);
     const name = rawName.trim();
-    if (name === "") return invalid(`${which} has no 'name'`);
-    if (typeof rawPath !== "string") return invalid(`expected text in 'path' of project '${name}'`);
+    if (name === "") fail(`${which} has no 'name'`);
+    if (typeof rawPath !== "string") fail(`expected text in 'path' of project '${name}'`);
     const path = expandHome(rawPath.trim(), home);
-    if (path === "") return invalid(`project '${name}' has no 'path'`);
+    if (path === "") fail(`project '${name}' has no 'path'`);
     // A relative path would depend on the folder remex starts in.
-    if (!isAbsolute(path)) return invalid(`project '${name}' needs a full 'path', such as '~/code/${name}'`);
+    if (!isAbsolute(path)) fail(`project '${name}' needs a full 'path', such as '~/code/${name}'`);
     // The name is part of a file name, such as projects/honk.md.
     if (/[/\\]/.test(name) || name === "." || name === "..") {
-      return invalid(`project '${name}' needs a plain 'name', without '/' or '\\', such as 'honk'`);
+      fail(`project '${name}' needs a plain 'name', without '/' or '\\', such as 'honk'`);
     }
     // macOS file names ignore case, so "Honk" and "honk" would share a file.
-    if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
-      return invalid(`two projects are named '${name}'`);
-    }
+    if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) fail(`two projects are named '${name}'`);
     projects.push({ name: name as ProjectName, path });
   }
-  const {
-    model = DEFAULT_SETTINGS.model,
-    pomodoroMinutes = DEFAULT_SETTINGS.pomodoroMinutes,
-    breakMinutes = DEFAULT_SETTINGS.breakMinutes,
-    notifications = DEFAULT_SETTINGS.notifications,
-  } = data;
-  if (typeof model !== "string" || model.trim() === "") return invalid("expected text in 'model', such as 'sonnet'");
-  for (const [key, value] of [
-    ["pomodoroMinutes", pomodoroMinutes],
-    ["breakMinutes", breakMinutes],
-  ] as const) {
-    if (!Number.isInteger(value) || (value as number) < 1) return invalid(`expected a whole number of minutes in '${key}', such as 25`);
+  return projects;
+}
+
+function readCoach(section: Record<string, unknown>): CoachSettings {
+  onlyKeys(section, ["model", "language"], (key) => `'coach.${key}'`);
+  const { model = DEFAULT_SETTINGS.coach.model, language = DEFAULT_SETTINGS.coach.language } = section;
+  if (typeof model !== "string" || model.trim() === "") fail("expected text in 'coach.model', such as 'sonnet'");
+  if (typeof language !== "string" || !isLocale(language)) {
+    fail(`expected ${LOCALES.map((l) => `'${l}'`).join(" or ")} in 'coach.language'`);
   }
-  if (typeof notifications !== "boolean") return invalid("expected true or false in 'notifications'");
-  const settings = {
-    model: model.trim(),
-    pomodoroMinutes: pomodoroMinutes as number,
-    breakMinutes: breakMinutes as number,
-    notifications,
+  return { model: model.trim(), language };
+}
+
+function readPomodoro(section: Record<string, unknown>): PomodoroSettings {
+  onlyKeys(section, ["workMinutes", "breakMinutes", "notifications"], (key) => `'pomodoro.${key}'`);
+  const {
+    workMinutes = DEFAULT_SETTINGS.pomodoro.workMinutes,
+    breakMinutes = DEFAULT_SETTINGS.pomodoro.breakMinutes,
+    notifications = DEFAULT_SETTINGS.pomodoro.notifications,
+  } = section;
+  return {
+    workMinutes: wholeMinutes(workMinutes, "pomodoro.workMinutes"),
+    breakMinutes: wholeMinutes(breakMinutes, "pomodoro.breakMinutes"),
+    notifications: typeof notifications === "boolean" ? notifications : fail("expected true or false in 'pomodoro.notifications'"),
   };
-  return { kind: "ok", config: { projects, settings } };
+}
+
+function wholeMinutes(value: unknown, key: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    fail(`expected a whole number of minutes in '${key}', such as 25`);
+  }
+  return value;
+}
+
+/** The section `key` of the file, or an empty one when it is left out. */
+function sectionOf(data: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = data[key];
+  if (value === undefined) return {};
+  if (!isObject(value)) fail(`expected an object in '${key}'`);
+  return value;
+}
+
+/**
+ * Fails on the first key of `object` that is not in `known`, so a typo is
+ * never ignored. `named` says the key in the message, such as
+ * "'pomodoro.workMinute'".
+ */
+function onlyKeys(object: Record<string, unknown>, known: readonly string[], named: (key: string) => string): void {
+  for (const key of Object.keys(object)) {
+    if (!known.includes(key)) fail(`unknown key ${named(key)}: use ${known.map((k) => `'${k}'`).join(", ")}`);
+  }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

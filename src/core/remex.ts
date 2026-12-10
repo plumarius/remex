@@ -8,7 +8,7 @@ import { factsBlock, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
-import { EXAMPLE_CONFIG, type ProjectName, type Settings } from "./config.ts";
+import { EXAMPLE_CONFIG, type PomodoroSettings, type ProjectName } from "./config.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
 import {
   catchUp,
@@ -119,7 +119,7 @@ export class Remex {
   readonly #host: Host;
   /** Aborted on quit: it stops a coach turn that still runs. */
   readonly #quitting = new AbortController();
-  readonly #settings: Settings;
+  readonly #pomodoro: PomodoroSettings;
   /** The pomodoro file writes, one after another, so they land in order. */
   #writing: Promise<void> = Promise.resolve();
   /** When running.json was last saved, in milliseconds. */
@@ -127,10 +127,9 @@ export class Remex {
 
   /**
    * Builds remex with today's conversation so far in the chat, then the start
-   * lines, then `notes`, such as a bad REMEX_LOCALE. A pomodoro that ran when
-   * remex stopped goes on, or is recorded.
+   * lines. A pomodoro that ran when remex stopped goes on, or is recorded.
    */
-  static async start(host: Host, startup: Startup, notes: ChatLine[] = []): Promise<Remex> {
+  static async start(host: Host, startup: Startup): Promise<Remex> {
     let earlier: ChatLine[];
     try {
       const entries = await host.coach.transcript(dayOf(host.clock.now()));
@@ -144,7 +143,7 @@ export class Remex {
     } catch (err) {
       earlier.push({ kind: "error", text: `cannot read the input history: ${(err as Error).message}` });
     }
-    const remex = new Remex(host, startup, [...earlier, ...notes], history);
+    const remex = new Remex(host, startup, earlier, history);
     await remex.#restorePomodoro();
     return remex;
   }
@@ -157,7 +156,7 @@ export class Remex {
   /** `lines` show before the start lines, such as today's conversation so far. */
   private constructor(host: Host, startup: Startup, lines: ChatLine[], history: readonly string[]) {
     this.#host = host;
-    this.#settings = settingsOf(startup);
+    this.#pomodoro = settingsOf(startup).pomodoro;
     const state = startState(startup, host.clock.now());
     this.#state = { ...state, lines: [...lines, ...state.lines], history };
   }
@@ -460,7 +459,7 @@ export class Remex {
     // after a stall. Many terminals show only the newest banner: send that one.
     // The chat has a line for each.
     const last = events.at(-1);
-    if (!this.#settings.notifications || last === undefined) return;
+    if (!this.#pomodoro.notifications || last === undefined) return;
     const { title, body } = notificationFor(last);
     // A terminal that cannot show it says false: the chat line still says it.
     this.#host.notify(body, title);
@@ -468,7 +467,7 @@ export class Remex {
 
   /** Moves `before`, as remex last saw it at `seen`, to `now`, and saves what changed. */
   #catchUp(before: Timer, seen: Date, now: Date): TimerEvent[] {
-    const { timer, done, events } = catchUp({ timer: before, seen, now, lengths: this.#settings });
+    const { timer, done, events } = catchUp({ timer: before, seen, now, lengths: this.#pomodoro });
     if (done) {
       this.#record(done);
       if (done.cut) this.#add({ kind: "note", text: `the pomodoro was cut while remex was not running: ${minutesLine(done)}.` });
@@ -507,7 +506,7 @@ export class Remex {
     const now = this.#host.clock.now();
     const { day, entries } = this.#state.pomodoros;
     const earlier = day === dayOf(now) ? entries.length : 0;
-    const timer = startWork({ project: project.name, intention, earlier, now, lengths: this.#settings });
+    const timer = startWork({ project: project.name, intention, earlier, now, lengths: this.#pomodoro });
     this.#set({ timer, now });
     this.#add({ kind: "note", text: startLine(timer) });
     this.#saveTimer(timer, now);

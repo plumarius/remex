@@ -13,7 +13,7 @@ import {
   timerLine,
 } from "./pomodoro.ts";
 
-const LENGTHS = { pomodoroMinutes: 25, breakMinutes: 5 };
+const LENGTHS = { workMinutes: 25, breakMinutes: 5 };
 const honk = "honk" as ProjectName;
 /** 10:00 plus `minutes`, on 2026-12-09. */
 const at = (minutes: number, seconds = 0) => new Date(2026, 11, 9, 10, minutes, seconds);

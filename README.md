@@ -46,24 +46,33 @@ remex keeps everything in one folder, `~/.remex`. List your projects in
     { "name": "honk", "path": "~/code/honk" },
     { "name": "other", "path": "~/code/other" }
   ],
-  "model": "sonnet",
-  "pomodoroMinutes": 25,
-  "breakMinutes": 5,
-  "notifications": true
+  "coach": {
+    "model": "sonnet",
+    "language": "en"
+  },
+  "pomodoro": {
+    "workMinutes": 25,
+    "breakMinutes": 5,
+    "notifications": true
+  }
 }
 ```
 
-Every key but `projects` can be left out, and then has the value above.
-`model` is the Claude model of the coach. `pomodoroMinutes` and
-`breakMinutes` are the lengths of a pomodoro and of its break. With
-`notifications`, the end of a pomodoro and of a break shows a desktop
-notification. remex asks the terminal to show it, so it works over SSH too; a
-terminal that cannot show notifications ignores the request.
+The file has one section for each feature. Every key but `projects` can be
+left out, and so can a whole section: it then has the value above. A key remex
+does not know is an error, so a typo never goes unseen.
+
+| Key | What it does |
+|---|---|
+| `coach.model` | The Claude model of the coach. |
+| `coach.language` | The coach's language: `en` or `es-AR`. |
+| `pomodoro.workMinutes` | The length of a pomodoro. |
+| `pomodoro.breakMinutes` | The length of the break after it. |
+| `pomodoro.notifications` | Whether the end of a pomodoro and of a break shows a desktop notification. remex asks the terminal to show it, so it works over SSH too; a terminal that cannot show notifications ignores the request. |
 
 | Variable | What it does |
 |---|---|
 | `REMEX_DIR` | Another folder instead of `~/.remex`. |
-| `REMEX_LOCALE` | The coach's language: `en` (the default) or `es-AR`. |
 | `REMEX_CLAUDE_BIN` | The `claude` program to run. |
 | `REMEX_GH_BIN` | The `gh` program to run. |
 | `NO_COLOR` | Turns colors off (see below). |

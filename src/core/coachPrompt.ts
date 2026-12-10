@@ -1,5 +1,5 @@
 // The coach's system prompt: the text of src/coach-prompt.md, the folder the
-// coach works in, and one line for the language, chosen by REMEX_LOCALE.
+// coach works in, and one line for the language, chosen in config.json.
 
 /** The languages the coach speaks. */
 const LANGUAGES = {
@@ -10,21 +10,11 @@ const LANGUAGES = {
 
 export type Locale = keyof typeof LANGUAGES;
 
-/**
- * The locale in REMEX_LOCALE. Not set, or set to one remex does not know,
- * means "en"; the second also gives a problem to show.
- *
- *   parseLocale("es-AR") -> { locale: "es-AR", problem: null }
- *   parseLocale("fr")    -> { locale: "en", problem: "unknown REMEX_LOCALE 'fr': use 'en' or 'es-AR'. ..." }
- */
-export function parseLocale(value: string | undefined): { locale: Locale; problem: string | null } {
-  if (value === undefined || value === "") return { locale: "en", problem: null };
-  if (Object.hasOwn(LANGUAGES, value)) return { locale: value as Locale, problem: null };
-  const known = Object.keys(LANGUAGES).map((l) => `'${l}'`);
-  return {
-    locale: "en",
-    problem: `unknown REMEX_LOCALE '${value}': use ${known.join(" or ")}. The coach answers in English.`,
-  };
+/** The locales the coach speaks, for config.json's 'coach.language'. */
+export const LOCALES = Object.keys(LANGUAGES) as Locale[];
+
+export function isLocale(value: string): value is Locale {
+  return Object.hasOwn(LANGUAGES, value);
 }
 
 /** `rules` is the text of src/coach-prompt.md. */
