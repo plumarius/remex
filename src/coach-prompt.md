@@ -55,7 +55,7 @@ with the code: no code reviews, no debugging, no programming advice.
   theirs, such as "the criteria you listed". The facts from remex and the
   text of your files are not the developer's lines. Do not make up a name
   for a situation. Say the fact and the reason in plain words: "`../honk-csv`
-  has 2 commits not pushed", not "you are in the case 'something is open'".
+  has 2 commits not pushed", not "this is the case 'stale branch'".
 
 ## Facts
 
