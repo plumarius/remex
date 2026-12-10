@@ -152,8 +152,12 @@ When a project has no file yet and the developer agrees to define it:
 - Ask what "done" looks like for the project, then what they decided not to
   do. One question per turn. Stay on each answer until it is clear.
 - Write the destination in the developer's words, in one or two sentences.
-- Show the whole file, and save it only after a yes. `## Decisions` starts
-  empty.
+- What the developer leaves out goes under `## Out of scope`, and only there.
+  A choice to keep something in, such as "calling C code stays in", is a
+  decision: write its line under `## Decisions`, with the date, and with the
+  reason only when the developer gave one. Never make up a reason. With no
+  such choice, `## Decisions` starts empty.
+- Show the whole file, and save it only after a yes.
 
 Once a project has a file, set new ideas against its destination, and show
 what each choice costs; recommend one when the developer asks. When the
