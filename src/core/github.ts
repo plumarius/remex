@@ -2,7 +2,18 @@
 // a read: remex never writes to GitHub.
 
 import type { Day } from "../shared/day.ts";
-import { type Attention, failedWorkflows, type MainCi, type Read, type Run, type WorkflowRuns } from "./attention.ts";
+import {
+  type Attention,
+  type Checks,
+  failedWorkflows,
+  type MainCi,
+  type OpenPull,
+  type OpenPulls,
+  openPulls,
+  type Read,
+  type Run,
+  type WorkflowRuns,
+} from "./attention.ts";
 import { currentMilestone, type FactsResult, type Milestone } from "./facts.ts";
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
@@ -81,7 +92,85 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
 
 /** What needs attention in `repo`. Each read fails on its own. */
 export async function readAttention(gh: Gh, repo: RepoSlug): Promise<Attention> {
-  return { ci: await readMainCi(gh, repo) };
+  const [ci, pulls] = await Promise.all([readMainCi(gh, repo), readPulls(gh, repo)]);
+  return { ci, pulls };
+}
+
+/** The most open pull requests one read sees, newest first. Older ones count as by others. */
+const PULLS_READ = 100;
+
+/**
+ * The open pull requests of a repo, and the login `gh` uses, in one call. The
+ * owner and name are GraphQL variables: no text goes into the query.
+ */
+const PULLS_QUERY = `query($owner: String!, $name: String!) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: ${PULLS_READ}, orderBy: { field: CREATED_AT, direction: DESC }) {
+      totalCount
+      nodes {
+        number title createdAt isDraft mergeable
+        author { __typename login }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      }
+    }
+  }
+}`;
+
+/** The open pull requests of `repo`. */
+async function readPulls(gh: Gh, repo: RepoSlug): Promise<Read<OpenPulls>> {
+  const [owner, name] = repo.split("/");
+  const result = await gh(["api", "graphql", "-f", `query=${PULLS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`]);
+  if (!result.ok) return result;
+  let data: unknown;
+  try {
+    data = JSON.parse(result.stdout);
+  } catch {
+    return { ok: false, error: "the read of open pull requests did not answer with JSON" };
+  }
+  const pulls = parsePulls(data);
+  if (pulls === null) return { ok: false, error: `unexpected pull requests from GitHub for '${repo}'` };
+  return { ok: true, value: pulls };
+}
+
+/** GitHub's state of the checks on a commit, as the coach reads it. A commit with no checks has no state. */
+const CHECKS: Record<string, Checks> = { SUCCESS: "pass", FAILURE: "fail", ERROR: "fail", PENDING: "running", EXPECTED: "running" };
+
+/** A pull request in the GraphQL answer, as far as remex reads it. */
+type PullNode = {
+  number?: unknown;
+  title?: unknown;
+  createdAt?: unknown;
+  isDraft?: unknown;
+  mergeable?: unknown;
+  author?: { __typename?: unknown; login?: unknown } | null;
+  commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: unknown } | null } }[] };
+} | null;
+
+/** The open pull requests of a GraphQL answer, or null when it is of another shape. */
+function parsePulls(data: unknown): OpenPulls | null {
+  const answer = (data as { data?: { viewer?: { login?: unknown }; repository?: { pullRequests?: { totalCount?: unknown; nodes?: unknown } } } })?.data;
+  const viewer = answer?.viewer?.login;
+  const list = answer?.repository?.pullRequests;
+  if (typeof viewer !== "string" || typeof list?.totalCount !== "number" || !Array.isArray(list.nodes)) return null;
+  const pulls: OpenPull[] = [];
+  for (const p of list.nodes as PullNode[]) {
+    if (typeof p?.number !== "number" || typeof p.title !== "string" || typeof p.createdAt !== "string") return null;
+    const state = p.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
+    pulls.push({
+      number: p.number,
+      title: p.title,
+      opened: new Date(p.createdAt),
+      draft: p.isDraft === true,
+      checks: (typeof state === "string" ? CHECKS[state] : undefined) ?? "none",
+      // GitHub works out conflicts later: until then it says UNKNOWN, read as no conflicts.
+      conflicts: p.mergeable === "CONFLICTING",
+      // A pull request whose author's account is gone has no author.
+      author: typeof p.author?.login === "string" ? p.author.login : null,
+      bot: p.author?.__typename === "Bot",
+    });
+  }
+  return openPulls(pulls, list.totalCount, viewer);
 }
 
 /**

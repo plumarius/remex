@@ -249,7 +249,10 @@ export class Remex {
     // A read that throws, such as a bug in parsing, shows on screen like a failed read.
     const [read, needs] = await Promise.all([
       this.#host.readFacts(repo.repo).catch((err): FactsResult => ({ ok: false, error: String(err) })),
-      this.#host.readAttention(repo.repo).catch((err): Attention => ({ ci: { ok: false, error: String(err) } })),
+      this.#host.readAttention(repo.repo).catch((err): Attention => {
+        const failed = { ok: false, error: String(err) } as const;
+        return { ci: failed, pulls: failed };
+      }),
     ]);
     const now = this.#host.clock.now();
     const facts = new Map(this.#state.facts);

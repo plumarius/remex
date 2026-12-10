@@ -56,10 +56,13 @@ export function testHost(
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
-    /** What readAttention answers, by repo. A repo not in it has a green main. */
+    /** What readAttention answers, by repo. A repo not in it has a green main and no open pull requests. */
     attention: {} as Record<string, Attention>,
     readAttention: async (repo: string): Promise<Attention> =>
-      host.attention[repo] ?? { ci: { ok: true, value: { branch: "main", failed: [] } } },
+      host.attention[repo] ?? {
+        ci: { ok: true, value: { branch: "main", failed: [] } },
+        pulls: { ok: true, value: { mine: [], moreMine: 0, others: 0 } },
+      },
     /** What readDayWork answers, by repo, and each call it got. */
     dayWork: {} as Record<string, DayWorkResult>,
     dayWorkCalls: [] as { repo: string; milestone: number | null; from: Date; to: Date }[],

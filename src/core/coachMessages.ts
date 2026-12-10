@@ -3,9 +3,9 @@
 //
 // Every number the coach uses comes from here: the model never counts.
 
-import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
+import { clockTime, type Day, dayOf, daysAgoLine, daysBetween } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
-import type { Attention, MainCi, Read } from "./attention.ts";
+import type { Attention, MainCi, OpenPulls, Read } from "./attention.ts";
 import { ageLine, dueLine, type FactsState, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
@@ -50,6 +50,9 @@ export interface Destination {
  *   current project: honk
  *   honk | milestone "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
  *     main: "ci" failed today at 14:05
+ *     PR #25 "chore: release 0.4.0" | open 3 days | checks pass
+ *     PR #33 "feat: export as CSV" | opened today | draft | checks fail | conflicts
+ *     2 pull requests by others are open
  *   other | no milestone | last commit: 14 days ago | no pomodoro in 90 days
  *
  * `focus` is null when the pomodoro record could not be read.
@@ -80,8 +83,27 @@ export function factsBlock({
 }
 
 /** The lines under a project's line, one for each thing that needs attention, such as 'main: "ci" failed today at 14:05'. */
-function attentionLines({ ci }: Attention, today: Day): string[] {
-  return [ciLine(ci, today)].filter((line) => line !== null);
+function attentionLines({ ci, pulls }: Attention, today: Day): string[] {
+  return [ciLine(ci, today), ...pullLines(pulls, today)].filter((line) => line !== null);
+}
+
+/**
+ * 'PR #25 "chore: release 0.4.0" | open 3 days | checks pass' for each open
+ * pull request by the developer or a bot, then a count of the others.
+ */
+function pullLines(pulls: Read<OpenPulls>, today: Day): string[] {
+  if (!pulls.ok) return [couldNotRead("pull requests", pulls.error)];
+  const { mine, moreMine, others } = pulls.value;
+  const lines = mine.map(({ number, title, opened, draft, checks, conflicts }) => {
+    const days = daysBetween(dayOf(opened), today);
+    const age = days <= 0 ? "opened today" : `open ${days} ${days === 1 ? "day" : "days"}`;
+    // A title is text from GitHub: JSON quotes it, so it reads as data.
+    const parts = [`PR #${number} ${JSON.stringify(title)}`, age, draft && "draft", `checks ${checks}`, conflicts && "conflicts"];
+    return parts.filter((part) => part !== false).join(" | ");
+  });
+  if (moreMine > 0) lines.push(`${moreMine} more of yours ${moreMine === 1 ? "is" : "are"} open`);
+  if (others > 0) lines.push(others === 1 ? "1 pull request by others is open" : `${others} pull requests by others are open`);
+  return lines;
 }
 
 /** 'main: "ci" failed today at 14:05', "ci: could not read (HTTP 502)", or null when no workflow failed. */
