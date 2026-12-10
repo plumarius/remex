@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { TurnResult } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import type { ProjectName } from "./config.ts";
-import type { DayStatus } from "./days.ts";
+import type { DayStatus } from "./files.ts";
 import type { Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 import { Remex } from "./remex.ts";
@@ -130,4 +130,20 @@ test("a new day that starts while remex runs gets its opening before the next li
   remex.submit("good morning");
   await Bun.sleep(0);
   expect(kinds()).toEqual(["opening", "opening", "you"]);
+});
+
+test("the opening says whether the first project has its destination file", async () => {
+  const without = await startAt(new Date(2026, 11, 9, 9, 0));
+  await without.remex.open();
+  const withFile = await startAt(new Date(2026, 11, 9, 9, 0));
+  withFile.host.files.add("projects/honk.md");
+  await withFile.remex.open();
+  const destinations = [without, withFile].map(({ host }) => {
+    const [message] = host.messages;
+    return message?.kind === "opening" ? message.destination : null;
+  });
+  expect(destinations).toEqual([
+    { project: "honk" as ProjectName, exists: false },
+    { project: "honk" as ProjectName, exists: true },
+  ]);
 });

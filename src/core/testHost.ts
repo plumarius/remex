@@ -3,7 +3,7 @@
 
 import type { TranscriptEntry } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
-import type { DayStatus } from "./days.ts";
+import type { DayStatus } from "./files.ts";
 import type { FactsResult } from "./facts.ts";
 import type { Host } from "./remex.ts";
 
@@ -17,6 +17,7 @@ export function testHost(
   messages: Message[];
   transcripts: Record<string, TranscriptEntry[]>;
   statuses: Record<string, DayStatus>;
+  files: Set<string>;
 } {
   const host = {
     now: TEST_NOW,
@@ -26,6 +27,8 @@ export function testHost(
     transcripts: {} as Record<string, TranscriptEntry[]>,
     /** Where each day stands; a day not in it is new. */
     statuses: {} as Record<string, DayStatus>,
+    /** The files coach.hasFile() finds, such as "projects/honk.md". */
+    files: new Set<string>(),
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
@@ -44,6 +47,7 @@ export function testHost(
         host.statuses[day] = status;
       },
       lastDayFile: async () => null,
+      hasFile: async (path: string) => host.files.has(path),
     },
   };
   return host;

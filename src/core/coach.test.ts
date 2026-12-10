@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { Day } from "../shared/day.ts";
 import type { Attempt, AttemptInput, Claude } from "./claude.ts";
 import { Coach } from "./coach.ts";
-import type { Message } from "./coachMessages.ts";
+import type { Destination, Message } from "./coachMessages.ts";
+import type { ProjectName } from "./config.ts";
 
 const DAY = "2026-12-09" as Day;
 /** 09:10 local time on DAY. */
@@ -28,6 +29,7 @@ const answer = (text: string) => (input: AttemptInput): Attempt => {
   return { ok: true, text };
 };
 
+const NO_FILE: Destination = { project: "honk" as ProjectName, exists: false };
 const you = (text: string): Message => ({ kind: "you", text, at: AT, facts: "honk | no milestone" });
 
 async function newCoach(claude: Claude) {
@@ -159,7 +161,7 @@ test("a sessions.json that does not parse starts a new session, and the coach st
 
 test("an opening keeps only the coach's side in the transcript", async () => {
   const { turn, coach } = await newCoach(fakeClaude([answer("Morning.")]));
-  await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", lastDay: null });
+  await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", lastDay: null, destination: NO_FILE });
   expect(await coach.transcript(DAY)).toEqual([expect.objectContaining({ from: "coach", text: "Morning." })]);
 });
 
@@ -180,4 +182,12 @@ test("a day is new until its status is set, and the status survives a new Coach"
   const again = new Coach({ dir, claude: fakeClaude([]) });
   expect(await again.dayStatus(DAY)).toBe("open");
   expect(await again.dayStatus("2026-12-10" as Day)).toBe("new");
+});
+
+test("hasFile says whether a file in the folder exists", async () => {
+  const { coach, dir } = await newCoach(fakeClaude([]));
+  expect(await coach.hasFile("projects/honk.md")).toBe(false);
+  await mkdir(join(dir, "projects"));
+  await writeFile(join(dir, "projects", "honk.md"), "# honk\n");
+  expect(await coach.hasFile("projects/honk.md")).toBe(true);
 });
