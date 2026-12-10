@@ -13,7 +13,7 @@ import { memo, useEffect, useMemo, useReducer, useRef, useState, useSyncExternal
 import { argsHint, isCommand } from "../core/commands.ts";
 import { timerLine } from "../core/pomodoro.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
-import { step, type HistorySpot } from "./history.ts";
+import { type HistorySpot, shownLine, step } from "./history.ts";
 import { INPUT_KEYS, pastedText } from "./input.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
 import { markdownStyles } from "./markdown.ts";
@@ -227,11 +227,13 @@ function InputBar({
 }
 
 /**
- * Up or Down in the input. In a text of several rows, the key moves the cursor
- * between rows as usual. On the top row Up first goes to the start of the
- * text, and only a second Up shows the line before; Down, the same at the
- * bottom. So one key never throws a typed text away. Returns whether it took
- * the key.
+ * Up or Down in the input. A sent line brought back, and not edited, steps
+ * straight to the next one. Any other text is the user's own: in a text of
+ * several rows the key moves the cursor between rows as usual. On the top row
+ * Up first goes to the start of the text, and only a second Up shows the line
+ * before; Down, the same at the bottom. So one key never throws a typed text
+ * away. A line brought back has the cursor at its end. Returns whether it
+ * took the key.
  */
 function moveInHistory(
   box: TextareaRenderable,
@@ -239,24 +241,21 @@ function moveInHistory(
   spot: { current: HistorySpot },
   direction: "older" | "newer",
 ): boolean {
-  const row = box.scrollY + box.visualCursor.visualRow;
-  const lastRow = box.editorView.getTotalVirtualLineCount() - 1;
-  if (direction === "older" ? row > 0 : row < lastRow) return false;
-  const before = box.cursorOffset;
-  goToEnd(box, direction);
-  if (box.cursorOffset !== before) return true;
+  if (shownLine(history, spot.current) !== box.plainText) {
+    const row = box.scrollY + box.visualCursor.visualRow;
+    const lastRow = box.editorView.getTotalVirtualLineCount() - 1;
+    if (direction === "older" ? row > 0 : row < lastRow) return false;
+    const before = box.cursorOffset;
+    if (direction === "older") box.gotoBufferHome();
+    else box.gotoBufferEnd();
+    if (box.cursorOffset !== before) return true;
+  }
   const next = step(history, spot.current, box.plainText, direction);
   if (next === null) return true;
   spot.current = next.spot;
   box.setText(next.text);
-  goToEnd(box, direction);
+  box.gotoBufferEnd();
   return true;
-}
-
-/** The start of the text going to older lines, the end going to newer ones. */
-function goToEnd(box: TextareaRenderable, direction: "older" | "newer"): void {
-  if (direction === "older") box.gotoBufferHome();
-  else box.gotoBufferEnd();
 }
 
 /**

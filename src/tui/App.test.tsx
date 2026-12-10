@@ -424,16 +424,35 @@ test("Up brings back the lines sent before, and Down goes back to what was being
   await act(async () => app.mockInput.pressArrow("up"));
   expect(await inputText(app)).toBe("first line");
 
-  await act(async () => {
-    app.mockInput.pressArrow("down"); // to the end of "first line"
-    app.mockInput.pressArrow("down");
-  });
+  // One Down for each step back, and then the text that was being typed.
+  await act(async () => app.mockInput.pressArrow("down"));
   expect(await inputText(app)).toBe("/foo");
-  await act(async () => {
-    app.mockInput.pressArrow("down");
-    app.mockInput.pressArrow("down");
-  });
+  await act(async () => app.mockInput.pressArrow("down"));
   expect(await inputText(app)).toBe("half");
+});
+
+test("a line brought back with Up has the cursor at its end", async () => {
+  const app = await renderApp();
+  await app.type("/pomodoro honk server");
+  await act(async () => {
+    app.mockInput.pressArrow("up");
+    await app.mockInput.typeText(" login");
+  });
+  expect(await inputText(app)).toBe("/pomodoro honk server login");
+});
+
+test("after an edit of a line brought back, Up goes to its start before it moves on", async () => {
+  const app = await renderApp();
+  await app.type("older");
+  await app.type("newer");
+  await act(async () => {
+    app.mockInput.pressArrow("up");
+    await app.mockInput.typeText("!");
+    app.mockInput.pressArrow("up");
+  });
+  expect(await inputText(app)).toBe("newer!");
+  await act(async () => app.mockInput.pressArrow("up"));
+  expect(await inputText(app)).toBe("older");
 });
 
 test("in a text of several lines, Up moves the cursor up before it goes to the history", async () => {
