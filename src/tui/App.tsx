@@ -10,6 +10,7 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import type { InputRenderable } from "@opentui/core";
 import { memo, useRef, useState, useSyncExternalStore } from "react";
 import { isCommand } from "../core/commands.ts";
+import type { ProjectView } from "../core/projects.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
 import type { Role, Theme } from "./theme.ts";
@@ -34,7 +35,7 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
     <box flexDirection="column" width="100%" height="100%" backgroundColor={c.bg}>
       <box flexDirection="row" flexGrow={1}>
         <Chat lines={state.lines} theme={theme} />
-        {width >= SIDEBAR_MIN_COLUMNS ? <Sidebar theme={theme} /> : null}
+        {width >= SIDEBAR_MIN_COLUMNS ? <Sidebar projects={state.projects} theme={theme} /> : null}
       </box>
       <InputBar theme={theme} onSubmit={(line) => remex.submit(line)} />
       <StatusBar theme={theme} />
@@ -49,6 +50,7 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
 const LINE_STYLES: Record<ChatLine["kind"], { label: string; labelColor: Role; textColor: Role }> = {
   you: { label: "you", labelColor: "you", textColor: "text" },
   error: { label: "error", labelColor: "error", textColor: "error" },
+  note: { label: "remex", labelColor: "muted", textColor: "text" },
 };
 
 function Chat({ lines, theme }: { lines: readonly ChatLine[]; theme: Theme }) {
@@ -83,7 +85,7 @@ const ChatRow = memo(function ChatRow({ line, theme }: { line: ChatLine; theme: 
   );
 });
 
-function Sidebar({ theme }: { theme: Theme }) {
+function Sidebar({ projects, theme }: { projects: readonly ProjectView[]; theme: Theme }) {
   const c = theme.colors;
   return (
     <box
@@ -95,7 +97,20 @@ function Sidebar({ theme }: { theme: Theme }) {
       backgroundColor={c.panel}
       width={SIDEBAR_WIDTH}
       paddingX={1}
-    />
+    >
+      {projects.length === 0 ? <text fg={c.muted}>no projects yet</text> : null}
+      {/* A list longer than the screen scrolls, so no project box shrinks to fit. */}
+      <scrollbox flexGrow={1}>
+        {projects.map((project) => (
+          <box key={project.name} marginBottom={1}>
+            <text fg={c.text}>
+              <strong>{project.name}</strong>
+            </text>
+            {project.repo.kind === "problem" ? <text fg={c.warn}>{`  ${project.repo.note}`}</text> : null}
+          </box>
+        ))}
+      </scrollbox>
+    </box>
   );
 }
 

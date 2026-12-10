@@ -14,6 +14,11 @@
 # merged, and the PR title becomes the commit (CI checks the title).
 set -eu
 
+# git runs this hook with variables such as GIT_DIR that point at this repo.
+# Tests that run git in a folder of their own would change this repo instead
+# (a `git init` in a test once set core.bare here). Clear them first.
+unset $(git rev-parse --local-env-vars)
+
 zero=0000000000000000000000000000000000000000
 
 bun run typecheck

@@ -1,0 +1,61 @@
+// Which GitHub repo a project is: remex reads it from the clone's "origin"
+// remote, so the user never types it.
+
+import { stat } from "node:fs/promises";
+
+/** A GitHub repo as "owner/name", such as "agustingianni/honk". */
+export type RepoSlug = string & { readonly __brand: "RepoSlug" };
+
+/** A project's GitHub repo, or the short note the sidebar shows when remex cannot find it. */
+export type ProjectRepo = { kind: "github"; repo: RepoSlug } | { kind: "problem"; note: RepoProblem };
+
+type RepoProblem = "path not found" | "not a folder" | "cannot read path" | "not a git clone" | "no GitHub origin";
+
+/**
+ * The repo of a GitHub remote URL, or null for any other host:
+ *
+ *   https://github.com/owner/name.git        -> owner/name
+ *   https://user:token@github.com/owner/name -> owner/name
+ *   git@github.com:owner/name.git            -> owner/name
+ *   ssh://git@github.com:22/owner/name       -> owner/name
+ *   https://gitlab.com/owner/name            -> null
+ */
+export function parseGitHubRemote(url: string): RepoSlug | null {
+  const match = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?github\.com(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(url.trim());
+  return match ? (`${match[1]}/${match[2]}` as RepoSlug) : null;
+}
+
+/** Runs git with `args` in `cwd`. A git that cannot start counts as a failed run. */
+async function git(args: string[], cwd: string): Promise<{ ok: true; stdout: string } | { ok: false }> {
+  try {
+    const proc = Bun.spawn(["git", ...args], { cwd, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const stdout = await new Response(proc.stdout).text();
+    return (await proc.exited) === 0 ? { ok: true, stdout } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Whether `path` is a folder, or the note for why it is not. */
+async function checkFolder(path: string): Promise<"folder" | RepoProblem> {
+  try {
+    return (await stat(path)).isDirectory() ? "folder" : "not a folder";
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? "path not found" : "cannot read path";
+  }
+}
+
+/** The GitHub repo of the clone at `path`. */
+export async function findRepo(path: string): Promise<ProjectRepo> {
+  const folder = await checkFolder(path);
+  if (folder !== "folder") return { kind: "problem", note: folder };
+
+  // The path must be the top of a clone: a plain folder inside some other repo
+  // would print that repo's prefix, such as "code/honk/".
+  const prefix = await git(["rev-parse", "--show-prefix"], path);
+  if (!prefix.ok || prefix.stdout.trim() !== "") return { kind: "problem", note: "not a git clone" };
+
+  const origin = await git(["remote", "get-url", "origin"], path);
+  const repo = origin.ok ? parseGitHubRemote(origin.stdout) : null;
+  return repo ? { kind: "github", repo } : { kind: "problem", note: "no GitHub origin" };
+}
