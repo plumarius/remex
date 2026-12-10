@@ -340,3 +340,52 @@ test("a command shows the arguments still to type, dimmed after the cursor", asy
   await act(async () => app.mockInput.typeText(" server"));
   expect(await app.screen()).not.toContain("<intention>");
 });
+
+test("the input is under the chat, as wide as it, and the sidebar runs the full height", async () => {
+  const app = await renderApp();
+  const rows = (await app.screen()).split("\n");
+  const chatTop = rows.find((row) => row.includes("─ chat ─"))!;
+  const inputRow = rows.findIndex((row) => row.includes("> Write to remex"));
+  // The input box ends where the chat box ends, and the sidebar's border goes on beside it.
+  expect(rows[inputRow - 1]!.indexOf("╮")).toBe(chatTop.indexOf("╮"));
+  expect(rows[inputRow]!.slice(chatTop.indexOf("╮") + 1)).toMatch(/^│\s+│\s*$/);
+});
+
+test("Ctrl+J and Alt+Enter start a new line, the box grows, and Enter sends the whole text", async () => {
+  const app = await renderApp();
+  await act(async () => {
+    await app.mockInput.typeText("first");
+    app.mockInput.pressKey("j", { ctrl: true });
+    await app.mockInput.typeText("second");
+    app.mockInput.pressEnter({ meta: true });
+    await app.mockInput.typeText("third");
+  });
+  expect(await app.screen()).toMatch(/> first[^]*\n[^\n]*second[^]*\n[^\n]*third/);
+  await act(async () => app.mockInput.pressEnter());
+  expect(app.remex.snapshot().lines[0]).toEqual({ kind: "you", text: "first\nsecond\nthird" });
+  expect(await app.screen()).toContain("> Write to remex");
+});
+
+test("a long line wraps in the input instead of scrolling", async () => {
+  const app = await renderApp();
+  const long = "word ".repeat(30).trim();
+  await act(async () => app.mockInput.typeText(long));
+  const screen = await app.screen();
+  expect(screen).toMatch(/> word word/);
+  // All 30 words show, over more than one row.
+  expect(screen.match(/word/g)?.length).toBe(30);
+});
+
+test("a paste with \\r line breaks gives real line breaks", async () => {
+  const app = await renderApp();
+  await act(async () => {
+    await app.mockInput.pasteBracketedText("one\r\ntwo\rthree");
+    app.mockInput.pressEnter();
+  });
+  expect(app.remex.snapshot().lines[0]).toEqual({ kind: "you", text: "one\ntwo\nthree" });
+});
+
+test("the placeholder fits on one line in an 80 column terminal", async () => {
+  const app = await renderApp({ size: { width: 80, height: 24 } });
+  expect(await app.screen()).toContain("> Write to remex, or /pomodoro, /close, /quit");
+});

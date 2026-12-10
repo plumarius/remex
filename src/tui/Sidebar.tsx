@@ -16,9 +16,9 @@ import type { RemexState } from "../core/remex.ts";
 import { clockTime, type Day } from "../shared/day.ts";
 import type { Role, Theme } from "./theme.ts";
 
-const WIDTH = 30;
+export const SIDEBAR_WIDTH = 30;
 /** The room inside the border, the padding, the indent of a fact, and a scrollbar. */
-const BAR_WIDTH = WIDTH - 7;
+const BAR_WIDTH = SIDEBAR_WIDTH - 7;
 
 type SidebarProps = Pick<RemexState, "projects" | "facts" | "today"> & {
   /** The day's pomodoros. */
@@ -38,7 +38,7 @@ export const Sidebar = memo(function Sidebar({ projects, facts, today, pomodoros
       borderStyle="rounded"
       borderColor={c.border}
       backgroundColor={c.panel}
-      width={WIDTH}
+      width={SIDEBAR_WIDTH}
       paddingX={1}
     >
       {projects.length === 0 ? <text fg={c.muted}>no projects yet</text> : null}
