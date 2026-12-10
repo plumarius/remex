@@ -302,7 +302,8 @@ const FROM = new Date(2026, 11, 9, 4, 0);
 const TO = new Date(2026, 11, 10, 4, 0);
 
 /** A merged pull request in the search answer: its own milestone, and the milestones of the issues it closes. */
-const pr = (milestone: number | null, closes: (number | null)[] = [], issueRepo = "me/honk") => ({
+const pr = (number: number, milestone: number | null, closes: (number | null)[] = [], issueRepo = "me/honk") => ({
+  number,
   milestone: milestone === null ? null : { number: milestone },
   closingIssuesReferences: {
     nodes: closes.map((m) => ({ repository: { nameWithOwner: issueRepo }, milestone: m === null ? null : { number: m } })),
@@ -312,7 +313,7 @@ const pr = (milestone: number | null, closes: (number | null)[] = [], issueRepo 
 test("a pull request belongs to the milestone when it has it, or when an issue it closes has it", async () => {
   const gh = fakeGh({
     // The last one closes an issue of another repo, whose milestone 5 is another milestone.
-    graphql: { data: { search: { issueCount: 5, nodes: [pr(5), pr(null, [5]), pr(null, [7, null]), pr(7), pr(null, [5], "other/lib")] } } },
+    graphql: { data: { search: { issueCount: 5, nodes: [pr(14, 5), pr(11, null, [5]), pr(13, null, [7, null]), pr(10, 7), pr(12, null, [5], "other/lib")] } } },
     "/issues": [
       { number: 1, closed_at: new Date(2026, 11, 9, 10, 0).toISOString() },
       { number: 2, closed_at: new Date(2026, 11, 9, 3, 0).toISOString() },
@@ -322,7 +323,18 @@ test("a pull request belongs to the milestone when it has it, or when an issue i
   });
   expect(await readDayWork(gh, repo, { milestone: 5, from: FROM, to: TO })).toEqual({
     ok: true,
-    work: { merged: 5, inMilestone: 2, issuesClosed: 2 },
+    // By number, not in the order of the search.
+    work: {
+      prs: [
+        { number: 10, inMilestone: false },
+        { number: 11, inMilestone: true },
+        { number: 12, inMilestone: false },
+        { number: 13, inMilestone: false },
+        { number: 14, inMilestone: true },
+      ],
+      notListed: 0,
+      issuesClosed: 2,
+    },
   });
 
   const [search, issues] = gh.calls;
@@ -335,12 +347,20 @@ test("a pull request belongs to the milestone when it has it, or when an issue i
 });
 
 test("without a milestone, no pull request belongs to one, and no issues are read", async () => {
-  const gh = fakeGh({ graphql: { data: { search: { issueCount: 2, nodes: [pr(null), pr(null, [3])] } } } });
+  const gh = fakeGh({ graphql: { data: { search: { issueCount: 2, nodes: [pr(1, null), pr(2, null, [3])] } } } });
   expect(await readDayWork(gh, repo, { milestone: null, from: FROM, to: TO })).toEqual({
     ok: true,
-    work: { merged: 2, inMilestone: 0, issuesClosed: 0 },
+    work: { prs: [{ number: 1, inMilestone: false }, { number: 2, inMilestone: false }], notListed: 0, issuesClosed: 0 },
   });
   expect(gh.calls).toHaveLength(1);
+});
+
+test("pull requests the search counts but does not list, or shows as null, are counted as not listed", async () => {
+  const gh = fakeGh({ graphql: { data: { search: { issueCount: 130, nodes: [pr(2, null), null, pr(1, null)] } } } });
+  expect(await readDayWork(gh, repo, { milestone: null, from: FROM, to: TO })).toEqual({
+    ok: true,
+    work: { prs: [{ number: 1, inMilestone: false }, { number: 2, inMilestone: false }], notListed: 128, issuesClosed: 0 },
+  });
 });
 
 test("a failed read or an answer of another shape is an error", async () => {
@@ -349,12 +369,18 @@ test("a failed read or an answer of another shape is an error", async () => {
     ok: false,
     error: "unexpected search answer from GitHub for 'me/honk'",
   });
+  // A pull request without its number.
+  const noNumber = { data: { search: { issueCount: 1, nodes: [{ milestone: null }] } } };
+  expect(await readDayWork(fakeGh({ graphql: noNumber }), repo, { milestone: null, from: FROM, to: TO })).toEqual({
+    ok: false,
+    error: "unexpected search answer from GitHub for 'me/honk'",
+  });
 });
 
 test("a failed read of the closed issues keeps the merged pull requests", async () => {
-  const gh = fakeGh({ graphql: { data: { search: { issueCount: 1, nodes: [pr(5)] } } } });
+  const gh = fakeGh({ graphql: { data: { search: { issueCount: 1, nodes: [pr(8, 5)] } } } });
   expect(await readDayWork(gh, repo, { milestone: 5, from: FROM, to: TO })).toEqual({
     ok: true,
-    work: { merged: 1, inMilestone: 1, issuesClosed: { error: "HTTP 404" } },
+    work: { prs: [{ number: 8, inMilestone: true }], notListed: 0, issuesClosed: { error: "HTTP 404" } },
   });
 });

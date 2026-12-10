@@ -84,12 +84,13 @@ if (path === "graphql") {
   const q = process.argv.find((arg) => arg.startsWith("q=")) ?? "";
   const merged = q.includes("repo:remex-demo/big ")
     ? [
-        { milestone: { number: 2 }, closingIssuesReferences: { nodes: [] } },
+        { number: 38, milestone: { number: 2 }, closingIssuesReferences: { nodes: [] } },
         {
+          number: 36,
           milestone: null,
           closingIssuesReferences: { nodes: [{ repository: { nameWithOwner: "remex-demo/big" }, milestone: { number: 2 } }] },
         },
-        { milestone: null, closingIssuesReferences: { nodes: [] } },
+        { number: 37, milestone: null, closingIssuesReferences: { nodes: [] } },
       ]
     : [];
   answer({ data: { search: { issueCount: merged.length, nodes: merged } } });
