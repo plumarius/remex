@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
 import type { ProjectName } from "./config.ts";
-import { dayFile, isClosed, lastDayBefore, partOf, projectFile } from "./files.ts";
+import { dayFile, daysIn, isClosed, lastDayBefore, partOf, projectFile } from "./files.ts";
 
 test("a day's file is named by its date", () => {
   expect(dayFile("2026-12-09" as Day)).toBe("days/2026-12-09.md");
@@ -42,4 +42,11 @@ test("a part of a day file is the text under its heading, up to the next one", (
 test("a day is closed when its file has the part What happened", () => {
   expect(isClosed(DAY_FILE)).toBe(true);
   expect(isClosed("# 2026-12-09\n\n## Plan\nFinish the login.\n")).toBe(false);
+});
+
+test("the days that file names are named after, oldest first", () => {
+  expect(daysIn(["2026-12-09.jsonl", "2026-12-07.jsonl", "running.json", "notes.jsonl", "2026-12-08.md"], ".jsonl")).toEqual([
+    "2026-12-07",
+    "2026-12-09",
+  ] as Day[]);
 });

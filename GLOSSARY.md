@@ -39,3 +39,9 @@ _Avoid_: retro, review, end-of-day report
 For one project, where to restart and what is left, written at the close of
 the day. The next opening reads it.
 _Avoid_: handoff, todo
+
+**Day left open**:
+The most recent day before today that remex was used on, with pomodoros or a
+conversation, that was never closed. The next opening offers once to close
+it. A day without remex is a pause, never a day left open.
+_Avoid_: missed day, unfinished day

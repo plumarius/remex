@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
-import { closeFactsBlock, type ProjectDay } from "./closeFacts.ts";
+import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
 import type { ProjectName } from "./config.ts";
 import type { PomodoroEntry } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
@@ -113,4 +113,13 @@ test("a failed read of the closed issues keeps the pull requests", () => {
   };
   const block = closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), day]]), plan: null, timer: IDLE });
   expect(block).toContain('honk | no focused time | 2 pull requests merged: 1 for milestone "Hosted honk", 1 not | cannot read the closed issues of "Hosted honk": HTTP 502');
+});
+
+test("the summary of a day left open", () => {
+  expect(leftOpenSummary([entry("honk", 25), entry("honk", 25), entry("honk", 12, true), entry("big", 25)], false)).toBe(
+    "3 pomodoros on honk and 1 on big",
+  );
+  expect(leftOpenSummary([entry("honk", 25)], true)).toBe("1 pomodoro on honk");
+  expect(leftOpenSummary([], true)).toBe("no pomodoros, a conversation with the coach");
+  expect(leftOpenSummary([], false)).toBe("no pomodoros, remex was only started");
 });

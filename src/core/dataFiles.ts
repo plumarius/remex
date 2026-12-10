@@ -1,7 +1,7 @@
 // Reading and writing remex's own data files in REMEX_DIR: JSON files that
 // remex rewrites whole, and JSON Lines files that it only appends to.
 
-import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /** The text of `file`, or null when there is no such file. */
@@ -34,6 +34,17 @@ export async function writeJson(file: string, value: unknown): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(`${file}.next`, `${JSON.stringify(value, null, 2)}\n`);
   await rename(`${file}.next`, file);
+}
+
+/** The names of the files in `dir`, or none when there is no such folder, or a file in its place. */
+export async function listNames(dir: string): Promise<string[]> {
+  try {
+    return await readdir(dir);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return [];
+    throw err;
+  }
 }
 
 /** Removes `file`, if it is there. */

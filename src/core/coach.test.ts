@@ -161,7 +161,7 @@ test("a sessions.json that does not parse starts a new session, and the coach st
 
 test("an opening keeps only the coach's side in the transcript", async () => {
   const { turn, coach } = await newCoach(fakeClaude([answer("Morning.")]));
-  await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", lastDay: null, destination: NO_FILE });
+  await turn("", undefined, { kind: "opening", at: AT, facts: "honk | no milestone", lastDay: null, destination: NO_FILE, leftOpen: null });
   expect(await coach.transcript(DAY)).toEqual([expect.objectContaining({ from: "coach", text: "Morning." })]);
 });
 
@@ -190,4 +190,18 @@ test("hasFile says whether a file in the folder exists", async () => {
   await mkdir(join(dir, "projects"));
   await writeFile(join(dir, "projects", "honk.md"), "# honk\n");
   expect(await coach.hasFile("projects/honk.md")).toBe(true);
+});
+
+test("the days with a transcript, oldest first", async () => {
+  const { coach, turn } = await newCoach(fakeClaude([async () => ({ ok: true, text: "ok" })]));
+  expect(await coach.transcriptDays()).toEqual([]);
+  await turn("hi");
+  expect(await coach.transcriptDays()).toEqual(["2026-12-09"] as Day[]);
+});
+
+test("a failed opening leaves no transcript file, so the day does not count as used", async () => {
+  const { coach, turn } = await newCoach(fakeClaude([async () => ({ ok: false, reason: "other", error: "no network" })]));
+  const opening: Message = { kind: "opening", at: AT, facts: "", lastDay: null, destination: { project: "honk" as ProjectName, exists: false }, leftOpen: null };
+  await turn("", undefined, opening);
+  expect(await coach.transcriptDays()).toEqual([]);
 });

@@ -2,9 +2,9 @@
 // through snapshot() and subscribe(), and sends each typed line to submit().
 
 import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
-import { closeFactsBlock, type ProjectDay } from "./closeFacts.ts";
+import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
 import type { Coach, TurnResult } from "./coach.ts";
-import { factsBlock, type Message } from "./coachMessages.ts";
+import { factsBlock, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
@@ -90,8 +90,11 @@ export interface Host {
   readFacts(repo: RepoSlug): Promise<FactsResult>;
   /** Reads what happened in one repo from `from` to `to`, against the milestone with that number. */
   readDayWork(repo: RepoSlug, range: { milestone: number | null; from: Date; to: Date }): Promise<DayWorkResult>;
-  coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile" | "readFile">;
-  pomodoros: Pick<PomodoroStore, "entries" | "record" | "running" | "saveRunning">;
+  coach: Pick<
+    Coach,
+    "turn" | "transcript" | "transcriptDays" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile" | "readFile"
+  >;
+  pomodoros: Pick<PomodoroStore, "entries" | "days" | "record" | "running" | "saveRunning">;
   /** Asks the terminal to show a desktop notification. */
   notify: SendNotification;
   clock: Clock;
@@ -228,14 +231,18 @@ export class Remex {
       const facts = this.#factsBlock();
       if ((await coach.dayStatus(day)) === "new") {
         const destination = { project: firstProject.name, exists: await coach.hasFile(projectFile(firstProject.name)) };
+        const leftOpen = await this.#leftOpen(day);
         const result = await this.#coachTurn({
           kind: "opening",
           at,
           facts,
           lastDay: await coach.lastDayFile(day),
           destination,
+          leftOpen,
         });
         if (result.ok) await coach.setDayStatus(day, "open");
+        // Offered once: a yes closes it in its file, a no ends it.
+        if (result.ok && leftOpen !== null) await coach.setDayStatus(leftOpen.day, "close offered");
       } else if (atStart) {
         await this.#coachTurn({ kind: "welcome back", at, facts });
       }
@@ -285,23 +292,54 @@ export class Remex {
     if (result.ok && (await this.#host.coach.dayStatus(day)) === "new") await this.#host.coach.setDayStatus(day, "open");
   }
 
-  /** The close message for `day`: its pomodoros, its GitHub work, and its file. */
+  /** The close message for `day`. */
   async #closeMessage(day: Day, at: Date): Promise<Message> {
+    const file = await this.#host.coach.readFile(dayFile(day));
+    const dayFacts = await this.#dayFacts(day, file);
+    return { kind: "close", at, facts: this.#factsBlock(), day, dayFacts, closed: file !== null && isClosed(file) };
+  }
+
+  /** The facts of `day`, from its pomodoros, its GitHub work, and its `file`. */
+  async #dayFacts(day: Day, file: string | null): Promise<string> {
     const { from, to } = dayRange(day);
-    const [entries, file, github] = await Promise.all([
-      this.#host.pomodoros.entries(day),
-      this.#host.coach.readFile(dayFile(day)),
-      this.#readDayGithub(from, to),
-    ]);
+    const [entries, github] = await Promise.all([this.#host.pomodoros.entries(day), this.#readDayGithub(from, to)]);
     const plan = file === null ? null : partOf(file, "Plan");
-    const { projects } = this.#state;
-    const dayFacts = closeFactsBlock({ day, projects, entries, github, plan, timer: this.#state.timer });
     for (const [name, project] of github) {
       if (project.kind === "read" && !project.work.ok) {
-        this.#add({ kind: "error", text: `cannot read the day of ${name} from GitHub: ${project.work.error}` });
+        this.#add({ kind: "error", text: `cannot read ${day} of ${name} from GitHub: ${project.work.error}` });
       }
     }
-    return { kind: "close", at, facts: this.#factsBlock(), day, dayFacts, closed: file !== null && isClosed(file) };
+    // A pomodoro that runs now belongs to the day it started in.
+    const running = this.#state.timer;
+    const timer = running.kind === "work" && dayOf(running.start) === day ? running : ({ kind: "idle" } as const);
+    return closeFactsBlock({ day, projects: this.#state.projects, entries, github, plan, timer });
+  }
+
+  /**
+   * The most recent day before `today` that remex was used on, with
+   * pomodoros or a conversation, when it was never closed and not offered
+   * yet. Only that one day: a day without remex is a pause, never mentioned,
+   * and older open days are not dug up. A failed read means no offer.
+   */
+  async #leftOpen(today: Day): Promise<LeftOpen | null> {
+    const { coach, pomodoros } = this.#host;
+    try {
+      const [withPomodoros, withTalk] = await Promise.all([pomodoros.days(), coach.transcriptDays()]);
+      const day = [...withPomodoros, ...withTalk].filter((d) => d < today).sort().at(-1);
+      if (day === undefined || (await coach.dayStatus(day)) === "close offered") return null;
+      const file = await coach.readFile(dayFile(day));
+      if (file !== null && isClosed(file)) return null;
+      const [entries, transcript, dayFacts] = await Promise.all([
+        pomodoros.entries(day),
+        coach.transcript(day),
+        this.#dayFacts(day, file),
+      ]);
+      const talked = transcript.some((entry) => entry.from === "you");
+      return { day, summary: leftOpenSummary(entries, talked), dayFacts };
+    } catch (err) {
+      this.#add({ kind: "error", text: `cannot look for a day left open: ${(err as Error).message}` });
+      return null;
+    }
   }
 
   /** What each project did on GitHub from `from` to `to`, all read at the same time. A failed read is a value. */
