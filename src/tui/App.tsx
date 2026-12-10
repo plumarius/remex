@@ -155,6 +155,11 @@ function InputBar({ width, theme, onSubmit }: { width: number; theme: Theme; onS
   const command = isCommand(text);
   const center = useShimmer(command && theme.motion ? "command" : null, PROMPT.length);
   const promptColor = command ? c.command : c.you;
+  // The input is the one place to type, so a key always brings the focus back.
+  // index.tsx turns off focus on click; this covers any other way to lose it.
+  useKeyboard(() => {
+    if (input.current && !input.current.focused) input.current.focus();
+  });
 
   return (
     <box border borderStyle="rounded" borderColor={c.border} backgroundColor={c.panel} flexShrink={0} flexDirection="row" paddingX={1}>

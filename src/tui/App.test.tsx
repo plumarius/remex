@@ -385,6 +385,16 @@ test("a paste with \\r line breaks gives real line breaks", async () => {
   expect(app.remex.snapshot().lines[0]).toEqual({ kind: "you", text: "one\ntwo\nthree" });
 });
 
+test("after a click in the chat, typed keys still go to the input", async () => {
+  const app = await renderApp();
+  await app.type("hello coach");
+  const rows = (await app.screen()).split("\n");
+  const chatRow = rows.findIndex((row) => row.includes("hello coach"));
+  await act(async () => app.mockMouse.click(10, chatRow));
+  await app.type("still here");
+  expect(app.remex.snapshot().lines).toContainEqual({ kind: "you", text: "still here" });
+});
+
 test("the placeholder fits on one line in an 80 column terminal", async () => {
   const app = await renderApp({ size: { width: 80, height: 24 } });
   expect(await app.screen()).toContain("> Write to remex, or /pomodoro, /close, /quit");
