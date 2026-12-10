@@ -580,3 +580,35 @@ test("Tab in chat text does nothing", async () => {
   await typeAndPress(app, "hello", "tab");
   expect(await inputText(app)).toBe("hello");
 });
+
+test("with the list open, Alt+Enter closes it and still starts a new line", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  await typeAndPress(app, "/pomodoro ho", "tab");
+  await act(async () => {
+    app.mockInput.pressEnter({ meta: true });
+    await app.mockInput.typeText("more");
+  });
+  expect(await inputText(app)).toBe("/pomodoro honk\nmore");
+  expect(await chatSide(app)).not.toContain("hotline");
+});
+
+test("a paste with the list open closes it, and a later Tab keeps the paste", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  await typeAndPress(app, "/pomodoro ho", "tab");
+  await act(async () => app.mockInput.pasteBracketedText("fix login"));
+  await typeAndPress(app, "", "tab");
+  expect(await inputText(app)).toBe("/pomodoro honk fix login");
+});
+
+test("the list lines up with the word, also on a second line", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  // An empty first line, then the command: the word's column is not its index in the text.
+  await act(async () => {
+    app.mockInput.pressKey("j", { ctrl: true });
+    await app.mockInput.typeText("/pomodoro ho");
+    app.mockInput.pressTab();
+  });
+  const rows = (await app.screen()).split("\n");
+  const word = rows.find((row) => row.includes("│   /pomodoro honk"))!.indexOf("honk");
+  expect(rows.find((row) => row.includes("> honk"))!.indexOf("honk")).toBe(word);
+});

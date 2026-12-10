@@ -200,7 +200,7 @@ function InputBar({
           matches={choice.current.matches}
           selected={choice.current.selected}
           // The labels line up with the word: the list's border and "> " come before them.
-          left={INPUT_PADDING + PROMPT.length + (choice.current.matches[0]?.start ?? 0) - 3}
+          left={INPUT_PADDING + PROMPT.length + choice.current.column - 3}
           // An absolute child counts from inside the border: the list ends above the chat's border.
           top={-2 - completionListHeight(choice.current.matches.length)}
           maxWidth={width - 2}
@@ -228,6 +228,11 @@ function InputBar({
         onPaste={(event) => {
           // Some terminals paste line breaks as "\r": insert the text cleaned.
           event.preventDefault();
+          // A paste goes on from the match, like typing: the list closes.
+          if (choice.current) {
+            choice.current = null;
+            cursorMoved();
+          }
           input.current?.insertText(pastedText(event.bytes));
         }}
         onKeyDown={(key) => {
@@ -257,6 +262,8 @@ interface Choice {
   matches: readonly Completion[];
   selected: number;
   typed: { text: string; cursor: number };
+  /** The column of the word in the input's text area, where the labels line up. */
+  column: number;
 }
 
 /**
@@ -287,15 +294,22 @@ function completeKey(
       putIn(box, open.typed.text, open.typed.cursor);
       return true;
     }
-    return key.name === "return";
+    // Enter only closes the list. The keys that start a new line still do.
+    const enter = key.name === "return" || key.name === "kpenter";
+    return enter && !key.shift && !key.ctrl && !key.meta;
   }
   if (key.name !== "tab" || key.ctrl || key.meta) return false;
   const text = box.plainText;
   const cursor = box.editBuffer.cellOffsetToStringIndex(box.cursorOffset);
   const matches = completions(text, cursor, sources);
   const best = key.shift ? matches.at(-1) : matches[0];
-  if (best) putIn(box, best.line, best.cursor);
-  if (matches.length > 1) choice.current = { matches, selected: key.shift ? matches.length - 1 : 0, typed: { text, cursor } };
+  if (!best) return true;
+  // The word starts this many cells left of the cursor, on the cursor's row.
+  const column = box.visualCursor.visualCol - Bun.stringWidth(text.slice(best.start, cursor));
+  putIn(box, best.line, best.cursor);
+  if (matches.length > 1) {
+    choice.current = { matches, selected: key.shift ? matches.length - 1 : 0, typed: { text, cursor }, column };
+  }
   return true;
 }
 

@@ -56,11 +56,13 @@ export function CompletionList({
   const rows = Math.min(matches.length, COMPLETION_ROWS);
   const start = windowStart(selected, matches.length, rows);
   const counter = matches.length > rows ? `${selected + 1} of ${matches.length}` : "";
-  // All the matches, not only the ones in view, so the box keeps its width as it scrolls.
+  // All the matches and the widest counter, not only what is in view, so the
+  // box keeps its width as it scrolls.
+  const counterWidth = counter ? `${matches.length} of ${matches.length}`.length : 0;
   const labelWidth = Math.max(...matches.map((m) => m.label.length));
   const detailWidth = Math.max(0, ...matches.map((m) => (m.detail ? m.detail.length + 2 : 0)));
   // The borders, the marker and its space, and a space at the end.
-  const width = Math.min(maxWidth, Math.max(counter.length, labelWidth + detailWidth) + 2 + 2 + 1);
+  const width = Math.min(maxWidth, Math.max(counterWidth, labelWidth + detailWidth) + 2 + 2 + 1);
 
   return (
     <box
