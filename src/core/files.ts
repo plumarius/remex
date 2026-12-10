@@ -1,7 +1,8 @@
 // The coach's files in REMEX_DIR. The coach writes them; remex names them.
 //
-//   days/2026-12-09.md   the plan of the day under "## Plan", and the record of the
-//                        day from /close under "## What happened" and after
+//   days/2026-12-09.md   the plan of the day under "## Plan", the developer's energy
+//                        under "## Energy", and the record of the day from /close
+//                        under "## What happened" and after
 //   projects/honk.md     where the project is going: destination, out of scope, decisions
 //   status.json          { "2026-12-09": "open" }: which days the coach opened, and
 //                        which left-open days it offered to close
