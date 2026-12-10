@@ -262,10 +262,28 @@ test("no milestone, or a project not read, has no list; a milestone with no open
 });
 
 test("a typed line ends the prompt, after the facts", () => {
-  const prompt = promptFor({ kind: "you", text: "hi", at: AT, facts: "honk | no milestone", issues: null });
+  const prompt = promptFor({ kind: "you", text: "hi", at: AT, facts: "honk | no milestone", issues: null, destination: null });
   expect(prompt).toBe("Facts from remex:\nhonk | no milestone\n\n[10:40] hi");
-  const withList = promptFor({ kind: "you", text: "hi", at: AT, facts: "honk | no milestone", issues: "honk, milestone \"X\": no open issues" });
+  const withList = promptFor({
+    kind: "you",
+    text: "hi",
+    at: AT,
+    facts: "honk | no milestone",
+    issues: "honk, milestone \"X\": no open issues",
+    destination: null,
+  });
   expect(withList).toBe('Facts from remex:\nhonk | no milestone\n\nhonk, milestone "X": no open issues\n\n[10:40] hi');
+});
+
+test("a typed line after a switch says what the coach may do about the project's destination, before the line", () => {
+  const you = (destination: Destination) => promptFor({ kind: "you", text: "hi", at: AT, facts: "fowl | no milestone", issues: null, destination });
+  const none = you({ project: "fowl" as ProjectName, exists: false });
+  expect(none).toStartWith("Facts from remex:\nfowl | no milestone\n\nfowl is the current project, and it has no projects/fowl.md yet. After you answer the line, offer in one sentence");
+  expect(none).toContain('If the developer already said "not now" for fowl today, do not offer it again.');
+  expect(none).toEndWith("\n\n[10:40] hi");
+  expect(you({ project: "fowl" as ProjectName, exists: true })).toContain(
+    "fowl is the current project. projects/fowl.md says where fowl is going: read it, and set new ideas against it.\n\n[10:40] hi",
+  );
 });
 
 test("the opening carries the list of open issues right after the facts", () => {

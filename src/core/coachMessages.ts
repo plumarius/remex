@@ -17,9 +17,11 @@ export type Message =
   /**
    * A line the user typed. `issues` is the current project's list from
    * issuesList when it differs from the list the coach got last, such as
-   * after a switch to another project; otherwise null.
+   * after a switch to another project; otherwise null. `destination` is the
+   * current project's, when the coach has not heard about it since remex
+   * started, such as after a switch; otherwise null.
    */
-  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null }
+  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null; destination: Destination | null }
   /**
    * The first start of remex on a day: the coach speaks first. `lastDay` is
    * the newest day file before it, such as "days/2026-12-08.md". `issues` is
@@ -240,7 +242,12 @@ export function promptFor(message: Message): string {
   const facts = `Facts from remex:\n${message.facts}`;
   switch (message.kind) {
     case "you":
-      return [facts, ...issuesPart(message.issues), `${time} ${message.text}`].join("\n\n");
+      return [
+        facts,
+        ...issuesPart(message.issues),
+        ...(message.destination === null ? [] : [switchDestinationLine(message.destination)]),
+        `${time} ${message.text}`,
+      ].join("\n\n");
     case "opening": {
       const day = dayOf(message.at);
       const { destination } = message;
@@ -289,6 +296,14 @@ export function promptFor(message: Message): string {
     default:
       return message satisfies never;
   }
+}
+
+/** What the coach may do about the destination of a project it hears about after the opening, such as after a switch. */
+function switchDestinationLine({ project, exists }: Destination): string {
+  const file = projectFile(project);
+  return exists
+    ? `${project} is the current project. ${file} says where ${project} is going: read it, and set new ideas against it.`
+    : `${project} is the current project, and it has no ${file} yet. After you answer the line, offer in one sentence to define where ${project} is going, as described in your rules. If the developer already said "not now" for ${project} today, do not offer it again.`;
 }
 
 /** The list of open issues as a part of a prompt, right after the facts: none when null. */
