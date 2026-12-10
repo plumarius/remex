@@ -319,7 +319,7 @@ const HONK: Startup = {
 test("a pomodoro counts down in the status bar, and its minutes show in the sidebar", async () => {
   const host = testHost();
   const app = await renderApp({ startup: HONK, host });
-  await app.type("/pomodoro honk server login");
+  await app.type("/pomodoro server login");
   host.now = new Date(TEST_NOW.getTime() + (7 * 60 + 18) * 1000);
   await act(async () => void app.remex.tick());
   const running = await app.screen();
@@ -336,8 +336,8 @@ test("a pomodoro counts down in the status bar, and its minutes show in the side
 
 test("a command shows the arguments still to type, dimmed after the cursor", async () => {
   const app = await renderApp({ startup: HONK });
-  await act(async () => app.mockInput.typeText("/pomodoro honk"));
-  expect(await app.screen()).toContain("> /pomodoro honk <intention>");
+  await act(async () => app.mockInput.typeText("/pomodoro"));
+  expect(await app.screen()).toContain("> /pomodoro <intention>");
   await act(async () => app.mockInput.typeText(" server"));
   expect(await app.screen()).not.toContain("<intention>");
 });
@@ -522,7 +522,7 @@ test("Tab with one match puts it in at once, with a space, and shows no list", a
   const app = await renderApp();
   await typeAndPress(app, "/pom", "tab");
   // The hint starts after the space: the cursor is after it.
-  expect(await inputText(app)).toBe("/pomodoro <project> <intention>");
+  expect(await inputText(app)).toBe("/pomodoro <intention>");
   expect(await chatSide(app)).not.toContain("Start a focus block");
 });
 
@@ -538,42 +538,42 @@ test("Tab with several matches puts the best in and lists them all, with each su
 test("Tab, Shift+Tab, Up and Down move through the matches, and the input history waits", async () => {
   const app = await renderApp({ startup: TWO_PROJECTS });
   await app.type("sent before");
-  const shown = async () => (await inputText(app)).replace(" <intention>", "");
-  await typeAndPress(app, "/pomodoro ho", "tab");
-  expect(await shown()).toBe("/pomodoro honk");
+  const shown = () => inputText(app);
+  await typeAndPress(app, "/project ho", "tab");
+  expect(await shown()).toBe("/project honk");
   await typeAndPress(app, "", "tab");
-  expect(await shown()).toBe("/pomodoro hotline");
+  expect(await shown()).toBe("/project hotline");
   await typeAndPress(app, "", "tab"); // round to the first again
-  expect(await shown()).toBe("/pomodoro honk");
+  expect(await shown()).toBe("/project honk");
   await typeAndPress(app, "", "shift+tab");
-  expect(await shown()).toBe("/pomodoro hotline");
+  expect(await shown()).toBe("/project hotline");
   await typeAndPress(app, "", "up");
-  expect(await shown()).toBe("/pomodoro honk");
+  expect(await shown()).toBe("/project honk");
   await typeAndPress(app, "", "down");
-  expect(await shown()).toBe("/pomodoro hotline");
+  expect(await shown()).toBe("/project hotline");
 });
 
 test("typing after a match goes on from it and closes the list", async () => {
   const app = await renderApp({ startup: TWO_PROJECTS });
-  await typeAndPress(app, "/pomodoro ho", "tab");
+  await typeAndPress(app, "/project ho", "tab");
   await act(async () => app.mockInput.typeText("fix login"));
-  expect(await inputText(app)).toBe("/pomodoro honk fix login");
+  expect(await inputText(app)).toBe("/project honk fix login");
   expect(await chatSide(app)).not.toContain("hotline");
 });
 
 test("Enter closes the list and keeps the match, without sending", async () => {
   const app = await renderApp({ startup: TWO_PROJECTS });
-  await typeAndPress(app, "/pomodoro ho", "tab", "tab", "enter");
-  expect(await inputText(app)).toBe("/pomodoro hotline <intention>");
+  await typeAndPress(app, "/project ho", "tab", "tab", "enter");
+  expect(await inputText(app)).toBe("/project hotline");
   expect(app.remex.snapshot().lines.filter((line) => line.kind === "you")).toEqual([]);
   expect(await chatSide(app)).not.toContain("honk");
 });
 
 test("Esc puts back what was typed", async () => {
   const app = await renderApp({ startup: TWO_PROJECTS });
-  await typeAndPress(app, "/pomodoro ho", "tab", "tab", "escape");
+  await typeAndPress(app, "/project ho", "tab", "tab", "escape");
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(await inputText(app)).toBe("/pomodoro ho <intention>");
+  expect(await inputText(app)).toBe("/project ho");
   expect(await chatSide(app)).not.toContain("hotline");
 });
 
@@ -585,21 +585,21 @@ test("Tab in chat text does nothing", async () => {
 
 test("with the list open, Alt+Enter closes it and still starts a new line", async () => {
   const app = await renderApp({ startup: TWO_PROJECTS });
-  await typeAndPress(app, "/pomodoro ho", "tab");
+  await typeAndPress(app, "/project ho", "tab");
   await act(async () => {
     app.mockInput.pressEnter({ meta: true });
     await app.mockInput.typeText("more");
   });
-  expect(await inputText(app)).toBe("/pomodoro honk\nmore");
+  expect(await inputText(app)).toBe("/project honk\nmore");
   expect(await chatSide(app)).not.toContain("hotline");
 });
 
 test("a paste with the list open closes it, and a later Tab keeps the paste", async () => {
   const app = await renderApp({ startup: TWO_PROJECTS });
-  await typeAndPress(app, "/pomodoro ho", "tab");
+  await typeAndPress(app, "/project ho", "tab");
   await act(async () => app.mockInput.pasteBracketedText("fix login"));
   await typeAndPress(app, "", "tab");
-  expect(await inputText(app)).toBe("/pomodoro honk fix login");
+  expect(await inputText(app)).toBe("/project honk fix login");
 });
 
 test("the list lines up with the word, also on a second line", async () => {
@@ -607,11 +607,11 @@ test("the list lines up with the word, also on a second line", async () => {
   // An empty first line, then the command: the word's column is not its index in the text.
   await act(async () => {
     app.mockInput.pressKey("j", { ctrl: true });
-    await app.mockInput.typeText("/pomodoro ho");
+    await app.mockInput.typeText("/project ho");
     app.mockInput.pressTab();
   });
   const rows = (await app.screen()).split("\n");
-  const word = rows.find((row) => row.includes("│   /pomodoro honk"))!.indexOf("honk");
+  const word = rows.find((row) => row.includes("│   /project honk"))!.indexOf("honk");
   // The list's row, not the sidebar's: the sidebar marks the current project with "> " too.
   const listRow = rows.find((row) => row.includes("> honk") && row.indexOf("> honk") < word)!;
   expect(listRow.indexOf("honk")).toBe(word);

@@ -16,7 +16,7 @@ async function store() {
 }
 
 test("a sent line goes at the end of the history", () => {
-  expect(remember(["/pomodoro honk login"], "hello")).toEqual(["/pomodoro honk login", "hello"]);
+  expect(remember(["/pomodoro login"], "hello")).toEqual(["/pomodoro login", "hello"]);
 });
 
 test("blank text and the same text twice in a row are not kept", () => {
