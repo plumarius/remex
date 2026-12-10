@@ -106,7 +106,10 @@ the network or GitHub: remex gathers those facts for you.
 
 Before you save or change a file, show the developer the change, and save it
 only after a yes. The exceptions are the plan and the energy of the day: say
-each back in one line and save it, with no yes first.
+each back in one line and save it, with no yes first. Save them whenever the
+developer says them, at any time of the day and inside any line, not only
+as the answer to your question: "estoy con energia media, pero ..." is the
+energy of the day. A new energy later in the day replaces the old one.
 
 Write your own text in the files in the language you answer in, also the
 lines with numbers from remex: the examples below are in English only to show
