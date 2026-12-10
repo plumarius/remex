@@ -13,7 +13,10 @@ import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
 import {
   catchUp,
   durationLine,
+  lookback,
   type PomodoroEntry,
+  type RecentFocus,
+  recentFocus,
   startWork,
   stop,
   type Timer,
@@ -124,6 +127,8 @@ export class Remex {
   #writing: Promise<void> = Promise.resolve();
   /** When running.json was last saved, in milliseconds. */
   #savedAt = 0;
+  /** The error of the last read of the recent focus, already in the chat, or null when it worked. */
+  #focusError: string | null = null;
 
   /**
    * Builds remex with today's conversation so far in the chat, then the start
@@ -242,8 +247,11 @@ export class Remex {
       const coach = this.#host.coach;
       const at = this.#host.clock.now();
       const day = dayOf(at);
-      const facts = this.#factsBlock();
-      if ((await coach.dayStatus(day)) === "new") {
+      const isNew = (await coach.dayStatus(day)) === "new";
+      // Before a typed line on a day already open, there is nothing to send.
+      if (!isNew && !atStart) return;
+      const facts = await this.#factsBlock(day);
+      if (isNew) {
         const destination = { project: firstProject.name, exists: await coach.hasFile(projectFile(firstProject.name)) };
         const leftOpen = await this.#leftOpen(day);
         const result = await this.#coachTurn({
@@ -257,7 +265,7 @@ export class Remex {
         if (result.ok) await coach.setDayStatus(day, "open");
         // Offered once: a yes closes it in its file, a no ends it.
         if (result.ok && leftOpen !== null) await coach.setDayStatus(leftOpen.day, "close offered");
-      } else if (atStart) {
+      } else {
         await this.#coachTurn({ kind: "welcome back", at, facts });
       }
     })().finally(() => {
@@ -272,7 +280,7 @@ export class Remex {
     this.#add({ kind: "you", text });
     const talk = (async () => {
       await this.#greet();
-      await this.#coachTurn({ kind: "you", text, at, facts: this.#factsBlock() });
+      await this.#coachTurn({ kind: "you", text, at, facts: await this.#factsBlock(dayOf(at)) });
     })();
     // Counted at once, though its turn starts after the greeting: a /close
     // typed right after it must wait for it.
@@ -310,7 +318,7 @@ export class Remex {
   async #closeMessage(day: Day, at: Date): Promise<Message> {
     const file = await this.#host.coach.readFile(dayFile(day));
     const dayFacts = await this.#dayFacts(day, file);
-    return { kind: "close", at, facts: this.#factsBlock(), day, dayFacts, closed: file !== null && isClosed(file) };
+    return { kind: "close", at, facts: await this.#factsBlock(dayOf(at)), day, dayFacts, closed: file !== null && isClosed(file) };
   }
 
   /** The facts of `day`, from its pomodoros, its GitHub work, and its `file`. */
@@ -374,10 +382,37 @@ export class Remex {
     return new Map(days);
   }
 
-  /** The facts block as of now, for the coach. */
-  #factsBlock(): string {
-    const { projects, facts, today } = this.#state;
-    return factsBlock({ projects, facts, today });
+  /**
+   * The facts block as of now, for the coach. `today` is the day of the
+   * message: right after 4:00 the state may still show the day before.
+   */
+  async #factsBlock(today: Day): Promise<string> {
+    const focus = await this.#readFocus(today);
+    const { projects, facts } = this.#state;
+    return factsBlock({ projects, facts, focus, today });
+  }
+
+  /**
+   * Each project's recent focus on `today`, read from the record each time,
+   * after the pomodoro saves before it, so it holds every finished pomodoro.
+   * The one that runs now is not in it yet. Null when it cannot be read: the
+   * chat shows why, once until a read works again, and the next message reads
+   * it again.
+   */
+  async #readFocus(today: Day): Promise<Map<ProjectName, RecentFocus> | null> {
+    try {
+      await this.#writing;
+      const { pomodoros } = this.#host;
+      const days = lookback(await pomodoros.days(), today);
+      const focus = recentFocus(await Promise.all(days.map(async (day) => ({ day, entries: await pomodoros.entries(day) }))), today);
+      this.#focusError = null;
+      return focus;
+    } catch (err) {
+      const text = `cannot read the pomodoros of the last days: ${(err as Error).message}`;
+      if (text !== this.#focusError) this.#add({ kind: "error", text });
+      this.#focusError = text;
+      return null;
+    }
   }
 
   /**

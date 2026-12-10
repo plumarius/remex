@@ -86,7 +86,7 @@ test("the opening carries the facts as they are after the first read", async () 
   const host = testHost({ "me/honk": { ok: false, error: "no network" } });
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.open();
-  expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "honk | cannot read GitHub" });
+  expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "honk | cannot read GitHub | no pomodoro in 90 days" });
 });
 
 test("the opening shows as a coach line, with no line from the user", async () => {
@@ -299,6 +299,88 @@ test("a pomodoro across 4:00 belongs to the day it started in, and the sidebar m
   await settle();
   expect(host.pomodoroEntries).toMatchObject([{ intention: "late", minutes: 25 }]);
   expect(remex.snapshot().pomodoros).toEqual({ day: "2026-12-10" as Day, entries: [] });
+  // For the coach, it counts on the day before.
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: expect.stringContaining("7 days: 25m | last pomodoro: yesterday") });
+});
+
+const honkPomodoro = (start: Date, minutes: number): PomodoroEntry => ({
+  project: "honk" as ProjectName,
+  intention: "work",
+  start: start.toISOString(),
+  minutes,
+  cut: false,
+});
+
+test("each line to the coach carries the focus of the last 7 days, today's new pomodoros too", async () => {
+  const host = testHost();
+  host.now = new Date(2026, 11, 9, 9, 0);
+  host.statuses = { ...OPEN };
+  // 7 days ago does not count; 6 days ago does.
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 11, 2, 10, 0), 50), honkPomodoro(new Date(2026, 11, 3, 10, 0), 40)];
+  const remex = await Remex.start(host, ONE_PROJECT);
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 40m | last pomodoro: 6 days ago" });
+
+  remex.submit("/pomodoro honk login");
+  runTo(remex, host, new Date(2026, 11, 9, 9, 30));
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 1h 5m | last pomodoro: today" });
+});
+
+test("a pomodoro record that cannot be read says so to the coach, and the next line reads it again", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 9, 9, 0), OPEN);
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 11, 8, 10, 0), 25)];
+  const days = host.pomodoros.days;
+  host.pomodoros.days = async () => {
+    throw new Error("EACCES");
+  };
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | pomodoros: could not read" });
+  remex.submit("still broken");
+  await settle();
+  // Shown once until a read works again.
+  expect(timerLines(remex).filter((line) => line.startsWith("cannot read the pomodoros"))).toEqual([
+    "cannot read the pomodoros of the last days: EACCES",
+  ]);
+
+  host.pomodoros.days = days;
+  remex.submit("hi again");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 25m | last pomodoro: yesterday" });
+});
+
+test("on a new day, a record that cannot be read shows one error for the opening and the line", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 9, 9, 0));
+  host.pomodoros.days = async () => {
+    throw new Error("EACCES");
+  };
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.map((m) => m.kind)).toEqual(["opening", "you"]);
+  expect(timerLines(remex).filter((line) => line.startsWith("cannot read the pomodoros"))).toHaveLength(1);
+});
+
+test("a line typed right after 4:00, before the next tick, gets the focus of the new day", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 10, 3, 59), OPEN);
+  host.statuses["2026-12-10"] = "open";
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 11, 9, 10, 0), 25)];
+  host.now = new Date(2026, 11, 10, 4, 0, 1);
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: expect.stringContaining("last pomodoro: yesterday") });
+});
+
+test("a pomodoro older than 90 days is not looked at", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 9, 9, 0), OPEN);
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 8, 10, 10, 0), 25)];
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | no pomodoro in 90 days" });
 });
 
 test("after the computer slept past the end, the pomodoro counts up to the last tick, cut", async () => {

@@ -11,6 +11,7 @@
 // Everything here is pure: the time comes in as an argument, and the files are
 // in pomodoroStore.ts. A pomodoro never calls the model.
 
+import { type Day, withinDays } from "../shared/day.ts";
 import type { PomodoroSettings, ProjectName } from "./config.ts";
 
 /** One finished or cut pomodoro, as the day's record keeps it. */
@@ -114,6 +115,47 @@ export function focusedMinutes(entries: readonly PomodoroEntry[]): Map<ProjectNa
   const minutes = new Map<ProjectName, number>();
   for (const { project, minutes: m } of entries) minutes.set(project, (minutes.get(project) ?? 0) + m);
   return minutes;
+}
+
+/** How many days, the day itself included, a project's recent focus adds up. */
+export const FOCUS_DAYS = 7;
+
+/** How many days, the day itself included, remex looks back for a project's last pomodoro. */
+export const LOOKBACK_DAYS = 90;
+
+/** One project's recent focus, for the coach. */
+export interface RecentFocus {
+  /** The minutes of the FOCUS_DAYS days up to the day it is for, that day included. */
+  minutes: number;
+  /** The newest day with a pomodoro on the project. */
+  lastDay: Day;
+}
+
+/** The days of `days` that remex looks at for the recent focus on `today`: LOOKBACK_DAYS days up to it. */
+export function lookback(days: readonly Day[], today: Day): Day[] {
+  return days.filter((day) => withinDays(day, today, LOOKBACK_DAYS));
+}
+
+/**
+ * Each project's recent focus on `today`, from the pomodoros of `days`, in
+ * any order. A project with no pomodoro in any of them is not in the map.
+ */
+export function recentFocus(
+  days: readonly { day: Day; entries: readonly PomodoroEntry[] }[],
+  today: Day,
+): Map<ProjectName, RecentFocus> {
+  const focus = new Map<ProjectName, RecentFocus>();
+  for (const { day, entries } of days) {
+    const counts = withinDays(day, today, FOCUS_DAYS);
+    for (const [project, minutes] of focusedMinutes(entries)) {
+      const before = focus.get(project);
+      focus.set(project, {
+        minutes: (before?.minutes ?? 0) + (counts ? minutes : 0),
+        lastDay: before === undefined || before.lastDay < day ? day : before.lastDay,
+      });
+    }
+  }
+  return focus;
 }
 
 /** 75 -> "1h 15m", 40 -> "40m", 120 -> "2h". */

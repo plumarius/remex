@@ -28,6 +28,12 @@ The minutes of a day's pomodoros, finished and cut, added up per project.
 The pomodoro record in `REMEX_DIR/pomodoros/` is its one owner.
 _Avoid_: work time, tracked time
 
+**Recent focus**:
+For one project, the focused time of the last 7 days, today included, and
+the last day with a pomodoro on it, looking back at most 90 days. remex
+computes it from the pomodoro record for each message to the coach.
+_Avoid_: trend, streak, activity
+
 **Close of the day**:
 What `/close` does: the coach sets the facts of the day (focused time, pull
 requests merged, issues closed) next to the plan of the morning, asks how the
