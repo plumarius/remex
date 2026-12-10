@@ -296,9 +296,9 @@ test("a later start gets a welcome back, not a new opening", () => {
   expect(prompt).toContain('read it under "## Plan" in days/2026-12-09.md, if it exists');
   expect(prompt).not.toContain("save it under");
   // A day whose opening only made an offer, or was cut short, still gets its plan.
-  expect(prompt).toContain("If the day has no plan yet, end with one question");
   // Energy is asked once per day: a welcome back asks it only when it was not said yet.
-  expect(prompt).toContain("how much energy does the developer have today, or, when they said it today already, what do they want to do first?");
+  expect(prompt).toContain('no energy under "## Energy" in the same file, end with one short question: how much energy does the developer have today? After the answer, suggest one thing to do first');
+  expect(prompt).toContain("If the day has the energy but no plan, suggest one thing to do first now, with no question, in up to 3 more sentences.");
 });
 
 test("with no destination file, the opening offers to define it once the plan is saved", () => {

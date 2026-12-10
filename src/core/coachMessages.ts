@@ -273,7 +273,7 @@ export function promptFor(message: Message): string {
       return [
         `${time} remex started again, later the same day.`,
         facts,
-        `Welcome the developer back in at most 2 short sentences, such as one about the plan of the day: read it under "## Plan" in ${dayFile(dayOf(message.at))}, if it exists. Do not open the day again, and do not repeat the facts. If the day has no plan yet, end with one question: how much energy does the developer have today, or, when they said it today already, what do they want to do first? Then suggest one thing to do first, as your rules describe, and save what the developer decides as the plan.`,
+        `Welcome the developer back in at most 2 short sentences, such as one about the plan of the day: read it under "## Plan" in ${dayFile(dayOf(message.at))}, if it exists. Do not open the day again, and do not repeat the facts. If the day has no plan yet and no energy under "## Energy" in the same file, end with one short question: how much energy does the developer have today? After the answer, suggest one thing to do first, as your rules describe. If the day has the energy but no plan, suggest one thing to do first now, with no question, in up to 3 more sentences. Save what the developer decides as the plan.`,
       ].join("\n\n");
     case "close": {
       const file = dayFile(message.day);
