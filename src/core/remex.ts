@@ -266,7 +266,9 @@ export class Remex {
       const day = dayOf(at);
       const isNew = (await coach.dayStatus(day)) === "new";
       // On a day already open, only a start after time away gets a welcome back.
-      if (!isNew && !(atStart && isReturn(await coach.transcript(day), at))) return;
+      // A transcript that cannot be read gets none: the start showed the error.
+      const transcript = () => coach.transcript(day).catch(() => []);
+      if (!isNew && !(atStart && isReturn(await transcript(), at))) return;
       const facts = await this.#factsBlock(day);
       if (isNew) {
         const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };

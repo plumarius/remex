@@ -109,6 +109,19 @@ test("a transcript that cannot be read shows an error, and the day still opens",
   expect(host.messages.map((message) => message.kind)).toEqual(["opening"]);
 });
 
+test("on a day already open, a transcript that cannot be read shows the error and sends no welcome back", async () => {
+  const host = testHost();
+  host.now = new Date(2026, 11, 9, 15, 0);
+  host.statuses = { ...OPEN };
+  host.coach.transcript = async () => {
+    throw new Error("permission denied");
+  };
+  const remex = await Remex.start(host, ONE_PROJECT);
+  await remex.open();
+  expect(remex.snapshot().lines).toEqual([{ kind: "error", text: "cannot read today's conversation: permission denied" }]);
+  expect(host.messages).toEqual([]);
+});
+
 test("with no config or no projects, the coach does not open the day", async () => {
   const missing = await startAt(new Date(2026, 11, 9, 9, 0), {}, { kind: "missing", file: "/x/config.json" });
   await missing.remex.open();
