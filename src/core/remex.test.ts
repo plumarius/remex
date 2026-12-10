@@ -134,7 +134,7 @@ test("a new day that starts while remex runs gets its opening before the next li
   expect(kinds()).toEqual(["opening", "opening", "you"]);
 });
 
-test("the opening says whether the first project has its destination file", async () => {
+test("the opening says whether the current project has its destination file", async () => {
   const without = await startAt(new Date(2026, 11, 9, 9, 0));
   await without.remex.open();
   const withFile = await startAt(new Date(2026, 11, 9, 9, 0));
@@ -769,4 +769,12 @@ test("the coach hears the current project in every message", async () => {
   remex.submit("hi");
   await settle();
   expect(host.messages.at(-1)).toMatchObject({ facts: expect.stringMatching(/^current project: remex\n/) });
+});
+
+test("the opening offers the destination of the current project, not of the first one", async () => {
+  const { host, remex } = await startTwo("remex");
+  host.statuses = {};
+  await remex.open();
+  const [message] = host.messages;
+  expect(message).toMatchObject({ kind: "opening", destination: { project: "remex", exists: false } });
 });

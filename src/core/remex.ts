@@ -259,8 +259,8 @@ export class Remex {
     this.#greeting ??= (async () => {
       await first();
       // Nothing to open with no projects, such as with no config.
-      const [firstProject] = this.#state.projects;
-      if (firstProject === undefined) return;
+      const current = this.#state.current;
+      if (current === null) return;
       const coach = this.#host.coach;
       const at = this.#host.clock.now();
       const day = dayOf(at);
@@ -269,7 +269,7 @@ export class Remex {
       if (!isNew && !atStart) return;
       const facts = await this.#factsBlock(day);
       if (isNew) {
-        const destination = { project: firstProject.name, exists: await coach.hasFile(projectFile(firstProject.name)) };
+        const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };
         const leftOpen = await this.#leftOpen(day);
         const result = await this.#coachTurn({
           kind: "opening",

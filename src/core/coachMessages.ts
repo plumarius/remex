@@ -36,7 +36,7 @@ export interface LeftOpen {
   dayFacts: string;
 }
 
-/** The first project, and whether its destination file exists yet. */
+/** The current project, and whether its destination file exists yet. */
 export interface Destination {
   project: ProjectName;
   exists: boolean;
@@ -123,7 +123,7 @@ export function promptFor(message: Message): string {
         facts,
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
-        "Then say 2 to 4 sentences: one concrete fact about the first project, one line for each other project, and one question: what does the developer want done by the end of today?",
+        "Then say 2 to 4 sentences: one concrete fact about the current project, one line for each other project, and one question: what does the developer want done by the end of today?",
         "When a project's facts could not be read, say so in plain words, with no numbers for it.",
         ...(message.lastDay === null
           ? []
