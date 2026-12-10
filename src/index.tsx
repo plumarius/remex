@@ -9,12 +9,13 @@ import { spawnClaude } from "./core/claude.ts";
 import { Coach } from "./core/coach.ts";
 import { systemPrompt } from "./core/coachPrompt.ts";
 import { remexDir } from "./core/config.ts";
-import { readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./core/github.ts";
+import { createMilestone, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./core/github.ts";
 import { readLocalWork } from "./core/localWork.ts";
 import { PomodoroStore } from "./core/pomodoroStore.ts";
 import { InputHistoryStore } from "./core/inputHistory.ts";
 import { CurrentProjectStore } from "./core/currentProject.ts";
 import { loadProjects, settingsOf } from "./core/projects.ts";
+import { ProposalStore } from "./core/proposal.ts";
 import { Remex } from "./core/remex.ts";
 import { App } from "./tui/App.tsx";
 import { systemClock } from "./shared/day.ts";
@@ -58,10 +59,12 @@ const remex = await Remex.start(
     readMilestoneIssues: (repo, milestone) => readMilestoneIssues(gh, repo, milestone),
     readLocalWork: (clone) => readLocalWork(clone, home),
     readDayWork: (repo, range) => readDayWork(gh, repo, range),
+    createMilestone: (repo, milestone) => createMilestone(gh, repo, milestone),
     coach,
     pomodoros: new PomodoroStore(dir),
     history: new InputHistoryStore(dir),
     current: new CurrentProjectStore(dir),
+    proposals: new ProposalStore(dir),
     notify(message, title) {
       // It throws when the session is closing or the output is full. A banner
       // that cannot show is like a terminal without banners: the chat line

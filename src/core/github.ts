@@ -1,9 +1,11 @@
 // Reads GitHub through the `gh` CLI, with the user's own login. Every call is
-// a read: remex never writes to GitHub.
+// a read, but createMilestone: remex writes to GitHub only when the developer
+// types /create (docs/adr/0001-coach-proposes-remex-creates.md).
 
 import type { Day } from "../shared/day.ts";
 import { type Checks, failedWorkflows, type MainCi, type OpenPulls, type Pull, type Read, type Run, type WorkflowRuns } from "./attention.ts";
 import { currentMilestone, type FactsResult, type Milestone, type MilestoneIssues, type OpenIssue } from "./facts.ts";
+import type { NewMilestone } from "./proposal.ts";
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
 /** Runs `gh` with `args`. Passed in, so tests never call the real `gh`. */
@@ -311,6 +313,25 @@ function parseIssues(data: unknown): MilestoneIssues | null {
     );
   }
   return { title: milestone.title, oldest, total: list.totalCount };
+}
+
+/**
+ * Creates a milestone in `repo`, and gives its number. The values go in as
+ * fields, never into the path.
+ */
+export async function createMilestone(gh: Gh, repo: RepoSlug, { title, description, due }: NewMilestone): Promise<Read<number>> {
+  const path = `repos/${repo}/milestones`;
+  // GitHub keeps only the day of a due time, as it falls in a time zone of
+  // its own. Noon UTC is the same day from UTC-11 to UTC+11, so the
+  // milestone keeps the day as written.
+  const fields = { title, description, ...(due === null ? {} : { due_on: `${due}T12:00:00Z` }) };
+  // -f sends the value as text. Never -F: it reads "@file" from disk.
+  const args = Object.entries(fields).flatMap(([name, value]) => ["-f", `${name}=${value}`]);
+  const answer = await parsed(gh(["api", path, "--method", "POST", ...args]), `'gh api ${path}'`);
+  if (!answer.ok) return answer;
+  const number = (answer.data as { number?: unknown } | null)?.number;
+  if (typeof number !== "number") return { ok: false, error: `unexpected answer from GitHub for the new milestone in '${repo}'` };
+  return { ok: true, value: number };
 }
 
 /** The milestones of a GitHub API answer, or null when it is not a list of milestones. */

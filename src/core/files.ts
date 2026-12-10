@@ -4,6 +4,7 @@
 //                        under "## Energy", and the record of the day from /close
 //                        under "## What happened" and after
 //   projects/honk.md     where the project is going: destination, out of scope, decisions
+//   proposals/honk.json  what the coach wants created on GitHub for the project (see proposal.ts)
 //   status.json          { "2026-12-09": "open" }: which days the coach opened, and
 //                        which left-open days it offered to close
 
@@ -48,6 +49,11 @@ export function daysIn(names: readonly string[], extension: string): Day[] {
 /** A project's file, relative to REMEX_DIR: "projects/honk.md". */
 export function projectFile(name: ProjectName): string {
   return `projects/${name}.md`;
+}
+
+/** A project's proposal file, relative to REMEX_DIR: "proposals/honk.json". */
+export function proposalFile(name: ProjectName): string {
+  return `proposals/${name}.json`;
 }
 
 /**

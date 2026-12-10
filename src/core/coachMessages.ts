@@ -165,8 +165,16 @@ function ciLine(ci: Read<MainCi>, today: Day): string | null {
  * gh's whole message can hold text from GitHub's answer: only the status goes to the coach.
  */
 function couldNotRead(what: string, error: string): string {
-  const status = /HTTP \d{3}/.exec(error)?.[0];
-  return status === undefined ? `${what}: could not read` : `${what}: could not read (${status})`;
+  const status = httpStatus(error);
+  return status === null ? `${what}: could not read` : `${what}: could not read (${status})`;
+}
+
+/**
+ * The HTTP status in gh's error, such as "HTTP 502", or null. gh's whole
+ * message can hold text from GitHub's answer: only the status goes to the coach.
+ */
+export function httpStatus(error: string): string | null {
+  return /HTTP \d{3}/.exec(error)?.[0] ?? null;
 }
 
 /**
@@ -236,10 +244,13 @@ export function speaksFirst(message: Message): boolean {
   }
 }
 
-/** The prompt for `message`. */
-export function promptFor(message: Message): string {
+/**
+ * The prompt for `message`. `news` is what remex has to tell the coach since
+ * its last message, such as a /create: it goes right after the facts.
+ */
+export function promptFor(message: Message, news: readonly string[]): string {
   const time = `[${clockTime(message.at)}]`;
-  const facts = `Facts from remex:\n${message.facts}`;
+  const facts = [`Facts from remex:\n${message.facts}`, ...newsPart(news)].join("\n\n");
   switch (message.kind) {
     case "you":
       return [
@@ -315,6 +326,16 @@ function newProjectPart(project: ProjectName | null): string[] {
   return [`${project} is now the current project. Read ${file}, if it exists, and set new ideas against it. If it does not exist: ${destinationOffer(project)}`];
 }
 
+/**
+ * What remex has to tell the coach, as a part of a prompt: none when empty.
+ *
+ *   News from remex:
+ *   The proposal for honk has an error: item 1 has no title.
+ */
+function newsPart(news: readonly string[]): string[] {
+  return news.length === 0 ? [] : [["News from remex:", ...news].join("\n")];
+}
+
 /** The list of open issues as a part of a prompt, right after the facts: none when null. */
 function issuesPart(issues: string | null): string[] {
   return issues === null ? [] : [issues];
@@ -330,6 +351,6 @@ function leftOpenLines({ day, summary, dayFacts }: LeftOpen): string[] {
 }
 
 /** "a", "a and b", "a, b and c". */
-function listed(items: readonly string[]): string {
+export function listed(items: readonly string[]): string {
   return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }

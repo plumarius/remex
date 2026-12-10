@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Day } from "../shared/day.ts";
 import type { RepoSlug } from "./repo.ts";
-import { type Gh, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./github.ts";
+import { createMilestone, type Gh, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./github.ts";
 
 const repo = "me/honk" as RepoSlug;
 
@@ -45,6 +46,30 @@ test("remex makes only read-only API calls", async () => {
     expect(args).not.toContain("--method");
     expect(args).not.toContain("-X");
   }
+});
+
+test("a new milestone is one POST, with each value as a text field", async () => {
+  const calls: string[][] = [];
+  const gh: Gh = async (args) => {
+    calls.push(args);
+    return { ok: true, stdout: JSON.stringify({ number: 9, title: "v0.2" }) };
+  };
+  expect(await createMilestone(gh, repo, { title: "@etc/passwd", description: "", due: "2027-01-31" as Day })).toEqual({ ok: true, value: 9 });
+  expect(calls).toEqual([
+    ["api", "repos/me/honk/milestones", "--method", "POST", "-f", "title=@etc/passwd", "-f", "description=", "-f", "due_on=2027-01-31T12:00:00Z"],
+  ]);
+  await createMilestone(gh, repo, { title: "v0.3", description: "Later.", due: null });
+  expect(calls[1]).toEqual(["api", "repos/me/honk/milestones", "--method", "POST", "-f", "title=v0.3", "-f", "description=Later."]);
+});
+
+test("a milestone that cannot be created says why", async () => {
+  const failing: Gh = async () => ({ ok: false, error: "gh: Validation Failed (HTTP 422)" });
+  expect(await createMilestone(failing, repo, { title: "v0.2", description: "", due: null })).toEqual({ ok: false, error: "gh: Validation Failed (HTTP 422)" });
+  const odd: Gh = async () => ({ ok: true, stdout: "{}" });
+  expect(await createMilestone(odd, repo, { title: "v0.2", description: "", due: null })).toEqual({
+    ok: false,
+    error: "unexpected answer from GitHub for the new milestone in 'me/honk'",
+  });
 });
 
 test("a repo with no milestone and no commits", async () => {
@@ -261,6 +286,25 @@ test("dev/fakegh answers with the open issues of the milestone of remex-demo/big
   expect(read.ok && read.value.oldest.length).toBe(15);
   expect(read.ok && read.value.total).toBe(34);
   expect(read.ok && read.value.oldest.filter((i) => i.author === "outside").map((i) => i.number)).toEqual([5, 8]);
+});
+
+test("dev/fakegh creates a milestone, keeps it with FAKEGH_STATE, and refuses a title the repo has", async () => {
+  const big = "remex-demo/big" as RepoSlug;
+  process.env.FAKEGH_STATE = join(await mkdtemp(join(tmpdir(), "fakegh-")), "state.json");
+  try {
+    const gh = spawnGh(FAKEGH);
+    // Due before "Hosted demo", in 30 days: the new one is the current milestone.
+    const due = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) as Day;
+    expect(await createMilestone(gh, big, { title: "v0.2", description: "", due })).toEqual({ ok: true, value: 4 });
+    const facts = await readFacts(gh, big);
+    expect(facts.ok && facts.facts.milestone).toEqual({ number: 4, title: "v0.2", due, open: 0, closed: 0 });
+    expect(await createMilestone(gh, big, { title: "Hosted demo", description: "", due: null })).toEqual({
+      ok: false,
+      error: "gh: Validation Failed (HTTP 422)",
+    });
+  } finally {
+    delete process.env.FAKEGH_STATE;
+  }
 });
 
 test("a gh that cannot run, or that fails, says so", async () => {

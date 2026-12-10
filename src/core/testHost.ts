@@ -9,6 +9,7 @@ import type { FactsResult, MilestoneIssues } from "./facts.ts";
 import type { DayWorkResult } from "./github.ts";
 import type { PomodoroEntry, Timer } from "./pomodoro.ts";
 import type { Running } from "./pomodoroStore.ts";
+import { type NewMilestone, type Proposal, proposalFileText } from "./proposal.ts";
 import type { Host } from "./remex.ts";
 import { type Day, dayOf } from "../shared/day.ts";
 
@@ -29,6 +30,7 @@ export function testHost(
 ): Host & {
   now: Date;
   messages: Message[];
+  news: (readonly string[])[];
   transcripts: Record<string, TranscriptEntry[]>;
   statuses: Record<string, DayStatus>;
   files: Set<string>;
@@ -44,11 +46,16 @@ export function testHost(
   fileTexts: Record<string, string>;
   savedHistory: readonly string[];
   savedCurrent: string | null;
+  proposalFiles: Record<string, string>;
+  created: { repo: string; milestone: NewMilestone }[];
+  createFails: Set<string>;
 } {
   const host = {
     now: TEST_NOW,
     /** Each message the coach got. */
     messages: [] as Message[],
+    /** The news that came with each message. */
+    news: [] as (readonly string[])[],
     /** What coach.transcript(day) reads, by day. */
     transcripts: {} as Record<string, TranscriptEntry[]>,
     /** Where each day stands; a day not in it is new. */
@@ -89,12 +96,34 @@ export function testHost(
       host.dayWorkCalls.push({ repo, ...range });
       return host.dayWork[repo] ?? { ok: false as const, error: `no day work for '${repo}'` };
     },
+    /** The proposal files, by project. */
+    proposalFiles: {} as Record<string, string>,
+    proposals: {
+      read: async (project: string) => host.proposalFiles[project] ?? null,
+      write: async (project: string, proposal: Proposal) => {
+        host.proposalFiles[project] = proposalFileText(proposal);
+        return host.proposalFiles[project];
+      },
+      remove: async (project: string) => {
+        delete host.proposalFiles[project];
+      },
+    },
+    /** Each milestone createMilestone made, in order: the first gets number 101. */
+    created: [] as { repo: string; milestone: NewMilestone }[],
+    /** The titles of milestones that createMilestone fails to make, with HTTP 422. */
+    createFails: new Set<string>(),
+    createMilestone: async (repo: string, milestone: NewMilestone) => {
+      if (host.createFails.has(milestone.title)) return { ok: false as const, error: "gh: Validation Failed (HTTP 422)" };
+      host.created.push({ repo, milestone });
+      return { ok: true as const, value: 100 + host.created.length };
+    },
     /** What coach.readFile() reads, by path, such as "days/2026-12-09.md". */
     fileTexts: {} as Record<string, string>,
     coach: {
       // Streams "heard: <text>" in two pieces, or the kind of an opening.
-      turn: async ({ message, onText }: { message: Message; onText: (text: string) => void }) => {
+      turn: async ({ message, news, onText }: { message: Message; news: readonly string[]; onText: (text: string) => void }) => {
         host.messages.push(message);
+        host.news.push(news);
         const answer = message.kind === "you" ? `heard: ${message.text}` : `(${message.kind})`;
         onText(answer.slice(0, 3));
         onText(answer.slice(3));

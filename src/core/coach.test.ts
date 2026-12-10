@@ -40,6 +40,7 @@ async function newCoach(claude: Claude) {
     const texts: string[] = [];
     const result = coach.turn({
       message,
+      news: [],
       onText: (t) => texts.push(t),
       onReset: () => texts.push("<reset>"),
       signal,
