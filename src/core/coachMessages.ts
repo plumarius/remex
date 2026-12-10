@@ -17,11 +17,11 @@ export type Message =
   /**
    * A line the user typed. `issues` is the current project's list from
    * issuesList when it differs from the list the coach got last, such as
-   * after a switch to another project; otherwise null. `destination` is the
-   * current project's, when the coach has not heard about it since remex
-   * started, such as after a switch; otherwise null.
+   * after a switch to another project; otherwise null. `newProject` is the
+   * current project when the coach has not heard about it yet today, such as
+   * after a switch; otherwise null.
    */
-  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null; destination: Destination | null }
+  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null; newProject: ProjectName | null }
   /**
    * The first start of remex on a day: the coach speaks first. `lastDay` is
    * the newest day file before it, such as "days/2026-12-08.md". `issues` is
@@ -245,7 +245,7 @@ export function promptFor(message: Message): string {
       return [
         facts,
         ...issuesPart(message.issues),
-        ...(message.destination === null ? [] : [switchDestinationLine(message.destination)]),
+        ...(message.newProject === null ? [] : [newProjectLine(message.newProject)]),
         `${time} ${message.text}`,
       ].join("\n\n");
     case "opening": {
@@ -298,12 +298,14 @@ export function promptFor(message: Message): string {
   }
 }
 
-/** What the coach may do about the destination of a project it hears about after the opening, such as after a switch. */
-function switchDestinationLine({ project, exists }: Destination): string {
+/**
+ * What the coach does about the destination of a project it hears about
+ * after the opening, such as after a switch. The coach looks for the file
+ * itself: remex reads nothing here, so the lines keep their order.
+ */
+function newProjectLine(project: ProjectName): string {
   const file = projectFile(project);
-  return exists
-    ? `${project} is the current project. ${file} says where ${project} is going: read it, and set new ideas against it.`
-    : `${project} is the current project, and it has no ${file} yet. After you answer the line, offer in one sentence to define where ${project} is going, as described in your rules. If the developer already said "not now" for ${project} today, do not offer it again.`;
+  return `${project} is now the current project. Read ${file}, if it exists, and set new ideas against it. If it does not exist, offer in one sentence to define where ${project} is going, as described in your rules, once the plan of the day is saved. If the developer already declined it for ${project} today, do not offer it again.`;
 }
 
 /** The list of open issues as a part of a prompt, right after the facts: none when null. */
