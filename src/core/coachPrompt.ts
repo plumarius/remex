@@ -44,7 +44,7 @@ export function systemPrompt({
   dir: string;
   projects: readonly ProjectFolders[];
 }): string {
-  const folders = projects.map(({ name, folders }) => `- ${name}: ${folders.join(", ") || "none"}`);
-  const list = folders.length === 0 ? "" : `The folders of each project, which you may read:\n${folders.join("\n")}\n\n`;
+  const lines = projects.map(({ name, folders }) => `- ${name}: ${folders.join(", ") || "none"}`);
+  const list = projects.length === 0 ? "" : `The folders of each project, which you may read:\n${lines.join("\n")}\n\n`;
   return `${rules.trim()}\n\nYour working folder is ${dir}.\n\n${list}${LANGUAGES[locale]}\n`;
 }

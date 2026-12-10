@@ -2,7 +2,7 @@
 // project in it, and the folders of each project that the coach may read.
 
 import { type ConfigResult, DEFAULT_SETTINGS, loadConfig, type ProjectName, type Settings } from "./config.ts";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative } from "node:path";
 import { findRepo, isFolder, type ProjectRepo } from "./repo.ts";
 
 /** A project as the sidebar shows it. */
@@ -50,6 +50,6 @@ export async function loadProjects(dir: string, home: string): Promise<{ startup
 
 /** Whether `folder` is `inner` or a folder above it. */
 function holds(folder: string, inner: string): boolean {
-  const rest = relative(folder, resolve(inner));
+  const rest = relative(folder, inner);
   return rest === "" || (rest !== ".." && !rest.startsWith("../") && !isAbsolute(rest));
 }

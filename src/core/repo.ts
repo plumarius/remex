@@ -21,11 +21,24 @@ export type ProjectRepo =
   | { kind: "local"; path: string }
   | { kind: "problem"; note: RepoProblem };
 
-type RepoProblem = "path not found" | "not a folder" | "cannot read path" | "not a git clone";
+type RepoProblem = FolderProblem | "not a git clone";
+
+/** Why a path is not a folder remex can read. */
+type FolderProblem = "path not found" | "not a folder" | "cannot read path";
 
 /** Whether the project's path is a folder, a git clone or not. */
 export function isFolder(repo: ProjectRepo): boolean {
-  return repo.kind !== "problem" || repo.note === "not a git clone";
+  if (repo.kind !== "problem") return true;
+  switch (repo.note) {
+    case "not a git clone":
+      return true;
+    case "path not found":
+    case "not a folder":
+    case "cannot read path":
+      return false;
+    default:
+      return repo.note satisfies never;
+  }
 }
 
 /** The short note for a project with no GitHub repo, such as "no GitHub origin". */
@@ -59,7 +72,7 @@ export async function git(args: string[], cwd: string): Promise<{ ok: true; stdo
 }
 
 /** Whether `path` is a folder, or the note for why it is not. */
-async function checkFolder(path: string): Promise<"folder" | RepoProblem> {
+export async function checkFolder(path: string): Promise<"folder" | FolderProblem> {
   try {
     return (await stat(path)).isDirectory() ? "folder" : "not a folder";
   } catch (err) {

@@ -12,9 +12,10 @@
 // tested with plain strings. loadConfig reads the file, and checks that each
 // folder in 'read' exists.
 
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { isLocale, type Locale, LOCALES } from "./coachPrompt.ts";
+import { checkFolder } from "./repo.ts";
 
 /** The name the user types in commands and the sidebar shows, such as "honk". */
 export type ProjectName = string & { readonly __brand: "ProjectName" };
@@ -84,13 +85,25 @@ export type ConfigResult =
 
 /** The folder that holds all of the user's data: REMEX_DIR, or ~/.remex. */
 export function remexDir(env: Record<string, string | undefined>, home: string): string {
-  return env.REMEX_DIR ? expandHome(env.REMEX_DIR, home) : join(home, ".remex");
+  return env.REMEX_DIR ? resolve(expandHome(env.REMEX_DIR, home)) : join(home, ".remex");
 }
 
 /** "~/code/honk" -> "/Users/me/code/honk". Other paths stay as they are. */
 function expandHome(path: string, home: string): string {
   if (path === "~") return home;
   return path.startsWith("~/") ? join(home, path.slice(2)) : path;
+}
+
+/**
+ * A folder from config.json as a full, normalized path, or null for a
+ * relative one, which would depend on the folder remex starts in.
+ *
+ *   fullPath("~/code/honk/", "/Users/me") -> "/Users/me/code/honk"
+ *   fullPath("code/honk", "/Users/me")    -> null
+ */
+function fullPath(raw: string, home: string): string | null {
+  const path = expandHome(raw, home);
+  return isAbsolute(path) ? resolve(path) : null;
 }
 
 /**
@@ -142,10 +155,8 @@ function readProjects(value: unknown, home: string): ProjectConfig[] {
     const name = rawName.trim();
     if (name === "") fail(`${which} has no 'name'`);
     if (typeof rawPath !== "string") fail(`expected text in 'path' of project '${name}'`);
-    const path = expandHome(rawPath.trim(), home);
-    if (path === "") fail(`project '${name}' has no 'path'`);
-    // A relative path would depend on the folder remex starts in.
-    if (!isAbsolute(path)) fail(`project '${name}' needs a full 'path', such as '~/code/${name}'`);
+    if (rawPath.trim() === "") fail(`project '${name}' has no 'path'`);
+    const path = fullPath(rawPath.trim(), home) ?? fail(`project '${name}' needs a full 'path', such as '~/code/${name}'`);
     // The name is part of a file name, such as projects/honk.md.
     if (/[/\\]/.test(name) || name === "." || name === "..") {
       fail(`project '${name}' needs a plain 'name', without '/' or '\\', such as 'honk'`);
@@ -154,7 +165,7 @@ function readProjects(value: unknown, home: string): ProjectConfig[] {
     if (/\s/.test(name)) fail(`project '${name}' needs a name without spaces, such as '${name.replace(/\s+/g, "-")}'`);
     // macOS file names ignore case, so "Honk" and "honk" would share a file.
     if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) fail(`two projects are named '${name}'`);
-    projects.push({ name: name as ProjectName, path: resolve(path), read: readFolders(entry.read, name, home) });
+    projects.push({ name: name as ProjectName, path, read: readFolders(entry.read, name, home) });
   }
   return projects;
 }
@@ -165,11 +176,9 @@ function readFolders(value: unknown, project: string, home: string): string[] {
   const example = `such as ["~/code/${project}-notes"]`;
   if (!Array.isArray(value)) fail(`expected a list of folders in 'read' of project '${project}', ${example}`);
   return value.map((folder: unknown) => {
-    if (typeof folder !== "string" || folder.trim() === "") fail(`expected a folder in each entry of 'read' of project '${project}', ${example}`);
-    const full = expandHome(folder.trim(), home);
-    // A relative folder would depend on the folder remex starts in.
-    if (!isAbsolute(full)) fail(`project '${project}' needs a full folder in 'read', such as '~/${folder.trim()}': '${folder}'`);
-    return resolve(full);
+    const raw = typeof folder === "string" ? folder.trim() : "";
+    if (raw === "") fail(`expected a folder in each entry of 'read' of project '${project}', ${example}`);
+    return fullPath(raw, home) ?? fail(`project '${project}' needs a full folder in 'read', such as '~/${raw}': '${raw}'`);
   });
 }
 
@@ -252,12 +261,18 @@ async function readFolderProblem(projects: ProjectConfig[]): Promise<string | nu
   for (const { name, read } of projects) {
     for (const folder of read) {
       const where = `in 'read' of project '${name}'`;
-      try {
-        if (!(await stat(folder)).isDirectory()) return `'${folder}' ${where} is not a folder`;
-      } catch (err) {
-        const error = err as NodeJS.ErrnoException;
-        if (error.code === "ENOENT") return `folder '${folder}' ${where} does not exist`;
-        return `cannot read '${folder}' ${where}: ${fileProblem(error, folder)}`;
+      const found = await checkFolder(folder);
+      switch (found) {
+        case "folder":
+          continue;
+        case "path not found":
+          return `folder '${folder}' ${where} does not exist`;
+        case "not a folder":
+          return `'${folder}' ${where} is not a folder`;
+        case "cannot read path":
+          return `cannot read '${folder}' ${where}`;
+        default:
+          return found satisfies never;
       }
     }
   }

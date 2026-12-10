@@ -60,7 +60,8 @@ test("the coach reads the project folders, cannot change them, and never reads s
   const addDirs = args.flatMap((arg, i) => (arg === "--add-dir" ? [args[i + 1]] : []));
   expect(addDirs).toEqual(["/code/honk", "/code/notes"]);
   const start = args.indexOf("--disallowedTools") + 1;
-  const denies = args.slice(start, start + 9);
+  const end = args.findIndex((arg, i) => i >= start && arg.startsWith("--"));
+  const denies = args.slice(start, end);
   expect(denies).toEqual([
     "Read(**/.env*)",
     "Read(**/*.pem)",
@@ -72,8 +73,6 @@ test("the coach reads the project folders, cannot change them, and never reads s
     "Edit(//code/honk/**)",
     "Edit(//code/notes/**)",
   ]);
-  // The next argument is a flag, so the list of rules ends there.
-  expect(args[start + 9]).toStartWith("--");
 });
 
 test("a turn that ends on narration shows the final answer instead", async () => {

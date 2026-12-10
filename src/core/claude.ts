@@ -88,6 +88,10 @@ export function spawnClaude({
   folders: readonly string[];
 }): Claude {
   const readOnly = [...new Set(folders)];
+  const addDirs = readOnly.flatMap((folder) => ["--add-dir", folder]);
+  // A deny wins over acceptEdits, and an Edit rule covers Write too, so the
+  // project folders are read only. "//" starts a full path.
+  const denies = [...CLOSED_FILES, ...readOnly.map((folder) => `Edit(/${folder}/**)`)];
   // claude runs in `cwd`, and Bun finds a relative program path from there:
   // make "dev/fakeclaude" a full path from where remex started. A bare name
   // such as "claude" is looked up in PATH.
@@ -111,7 +115,7 @@ export function spawnClaude({
           // Restricted: the file tools work only inside the working folder and
           // the added folders, and the user's own Claude Code settings do not apply.
           "--restricted",
-          ...readOnly.flatMap((folder) => ["--add-dir", folder]),
+          ...addDirs,
           // Only these tools exist for the coach. Without Bash it cannot run
           // a command, and without WebFetch or WebSearch it cannot reach the network.
           "--tools",
@@ -119,11 +123,8 @@ export function spawnClaude({
           // Edits inside the working folder go through without a question.
           "--permission-mode",
           "acceptEdits",
-          // A deny wins over acceptEdits, and an Edit rule covers Write too, so
-          // the project folders are read only. "//" starts a full path.
           "--disallowedTools",
-          ...CLOSED_FILES,
-          ...readOnly.map((folder) => `Edit(/${folder}/**)`),
+          ...denies,
           // Anything else that would ask is denied: -p has no one to answer.
           "--permission-prompts",
           "none",
