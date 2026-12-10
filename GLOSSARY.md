@@ -25,8 +25,8 @@ _Avoid_: session, focus block, sprint
 
 **Current project**:
 The project the developer works on now. There is always one when the config
-has projects. It is chosen with a click in the sidebar or `/project`, and a
-pomodoro makes its project the current one. It is kept in
+has projects. It is chosen with a click in the sidebar or `/project`, and
+`/pomodoro` works on it. It is kept in
 `REMEX_DIR/current-project.json`.
 _Avoid_: active project, selected project, focus
 

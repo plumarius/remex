@@ -24,7 +24,7 @@ import {
   type Work,
 } from "./pomodoro.ts";
 import type { PomodoroStore } from "./pomodoroStore.ts";
-import { type CurrentProjectStore, startingProject } from "./currentProject.ts";
+import { type CurrentProjectStore, otherProjectNamedFirst, startingProject } from "./currentProject.ts";
 import { type InputHistoryStore, remember } from "./inputHistory.ts";
 import { notificationFor, type SendNotification } from "./notify.ts";
 import { type ProjectView, settingsOf, type Startup } from "./projects.ts";
@@ -486,7 +486,7 @@ export class Remex {
         this.quit();
         return;
       case "pomodoro":
-        this.#startPomodoro(command.project, command.intention);
+        this.#startPomodoro(command.intention);
         return;
       case "project":
         this.selectProject(command.project);
@@ -585,18 +585,24 @@ export class Remex {
     if (note === "say") this.#add({ kind: "note", text: `current project: ${name}` });
   }
 
-  #startPomodoro(name: string, intention: string): void {
-    const project = this.#project(name);
-    if (project === null || this.#refuseWhileWorking()) return;
-    // The project of a pomodoro is the one the user works on.
-    this.#makeCurrent(project.name, { note: "say" });
-    // A break that runs ends: the user chose to work again.
+  /** Starts work on the current project. A break that runs ends: the user chose to work again. */
+  #startPomodoro(intention: string): void {
+    if (this.#refuseWhileWorking()) return;
+    const project = this.#state.current;
+    if (project === null) {
+      this.#add({ kind: "error", text: "cannot start a pomodoro: the config has no projects" });
+      return;
+    }
     const now = this.#host.clock.now();
     const { day, entries } = this.#state.pomodoros;
     const earlier = day === dayOf(now) ? entries.length : 0;
-    const timer = startWork({ project: project.name, intention, earlier, now, lengths: this.#pomodoro });
+    const timer = startWork({ project, intention, earlier, now, lengths: this.#pomodoro });
     this.#set({ timer, now });
     this.#add({ kind: "note", text: startLine(timer) });
+    const other = otherProjectNamedFirst(intention, this.#state.projects, project);
+    if (other !== null) {
+      this.#add({ kind: "note", text: `this pomodoro is on ${project}: to work on ${other}, '/stop', then '/project ${other}'` });
+    }
     this.#saveTimer(timer, now);
   }
 

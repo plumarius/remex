@@ -23,6 +23,25 @@ export function startingProject(
   return projects[0]?.name ?? null;
 }
 
+/**
+ * Another project of the config that the intention starts with, or null.
+ * Before, "/pomodoro honk login" named the project first; now "honk login"
+ * is the intention, so remex points the user to /project. Remove this once
+ * the old form is out of habit, a few releases after the change.
+ *
+ *   otherProjectNamedFirst("honk login", projects, "remex") -> "honk"
+ *   otherProjectNamedFirst("fix login", projects, "remex")  -> null
+ */
+export function otherProjectNamedFirst(
+  intention: string,
+  projects: readonly { name: ProjectName }[],
+  current: ProjectName,
+): ProjectName | null {
+  const first = intention.trim().split(/\s+/)[0];
+  if (first === current) return null;
+  return projects.find((project) => project.name === first)?.name ?? null;
+}
+
 export class CurrentProjectStore {
   readonly #file: string;
 

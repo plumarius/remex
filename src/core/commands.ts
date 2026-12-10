@@ -6,9 +6,9 @@ import { fuzzyMatch } from "../shared/fuzzy.ts";
 /** A command that parsed, with its arguments. */
 export type Command =
   | { name: "quit" }
+  /** On the current project. */
+  | { name: "pomodoro"; intention: string }
   /** `project` is checked against the config later: the parser does not know it. */
-  | { name: "pomodoro"; project: string; intention: string }
-  /** `project` is checked against the config later, as for pomodoro. */
   | { name: "project"; project: string }
   | { name: "stop" }
   | { name: "close" };
@@ -44,9 +44,9 @@ interface CommandSpec {
 const COMMANDS: Record<string, CommandSpec> = {
   quit: { summary: "Leave remex", args: [], parse: () => ({ name: "quit" }) },
   pomodoro: {
-    summary: "Start a focus block on a project",
-    args: [{ syntax: "<project>", values: "projects" }, { syntax: "<intention>" }],
-    parse: ([project = "", intention = ""]) => ({ name: "pomodoro", project, intention }),
+    summary: "Start a focus block on the current project",
+    args: [{ syntax: "<intention>" }],
+    parse: ([intention = ""]) => ({ name: "pomodoro", intention }),
   },
   project: {
     summary: "Select the project you work on",
@@ -65,11 +65,11 @@ export function isCommand(line: string): boolean {
 /**
  * What a typed line means:
  *
- *   parseInput("hello")                       -> { kind: "chat", text: "hello" }
- *   parseInput("/quit")                       -> { kind: "command", command: { name: "quit" } }
- *   parseInput("/pomodoro honk server login") -> { ..., command: { name: "pomodoro", project: "honk", intention: "server login" } }
- *   parseInput("/pomodoro honk")              -> { kind: "error", message: "use: /pomodoro <project> <intention>" }
- *   parseInput("/foo")                        -> { kind: "error", message: "unknown command '/foo'" }
+ *   parseInput("hello")                  -> { kind: "chat", text: "hello" }
+ *   parseInput("/quit")                  -> { kind: "command", command: { name: "quit" } }
+ *   parseInput("/pomodoro server login") -> { ..., command: { name: "pomodoro", intention: "server login" } }
+ *   parseInput("/pomodoro")              -> { kind: "error", message: "use: /pomodoro <intention>" }
+ *   parseInput("/foo")                   -> { kind: "error", message: "unknown command '/foo'" }
  */
 export function parseInput(line: string): Input {
   const text = line.trim();
@@ -88,11 +88,10 @@ export function parseInput(line: string): Input {
  * The part of a command the user has not typed yet, to show dimmed after the
  * cursor, or null when there is nothing to show:
  *
- *   argsHint("/pom")            -> "odoro <project> <intention>"
- *   argsHint("/pomodoro ")      -> "<project> <intention>"
- *   argsHint("/pomodoro honk")  -> " <intention>"
- *   argsHint("/pomodoro honk x") -> null
- *   argsHint("hello")           -> null
+ *   argsHint("/pom")         -> "odoro <intention>"
+ *   argsHint("/pomodoro ")   -> "<intention>"
+ *   argsHint("/pomodoro x")  -> null
+ *   argsHint("hello")        -> null
  */
 export function argsHint(line: string): string | null {
   const match = /^\/(\S*)(\s?.*)$/s.exec(line.trimStart());
@@ -118,7 +117,7 @@ export function argsHint(line: string): string | null {
 
 /** One match for the word at the cursor, as it goes in the input and as the Tab list shows it. */
 export interface Completion {
-  /** The whole input with the match put in: "/pomodoro honk ". */
+  /** The whole input with the match put in: "/project honk ". */
   line: string;
   /** Where the cursor goes in `line`, as a UTF-16 index: after the match and its space. */
   cursor: number;
@@ -137,9 +136,9 @@ export interface Completion {
  * after a "/" at the start, or the value of an argument that has a source.
  * Each one carries the whole new line. `cursor` is a UTF-16 index.
  *
- *   completions("/pom", 4, sources)          -> [{ line: "/pomodoro ", cursor: 10, label: "/pomodoro", ... }]
- *   completions("/pomodoro ho", 12, sources) -> [{ line: "/pomodoro honk ", label: "honk" }, { ... "hotline" }]
- *   completions("hello", 5, sources)         -> []
+ *   completions("/pom", 4, sources)         -> [{ line: "/pomodoro ", cursor: 10, label: "/pomodoro", ... }]
+ *   completions("/project ho", 11, sources) -> [{ line: "/project honk ", label: "honk" }, { ... "hotline" }]
+ *   completions("hello", 5, sources)        -> []
  */
 export function completions(line: string, cursor: number, sources: CompletionSources): Completion[] {
   const { before, word, after } = wordAt(line, cursor);
@@ -174,8 +173,8 @@ export function completions(line: string, cursor: number, sources: CompletionSou
  * Splits `line` around the word the cursor is in or at the end of. The word
  * goes on to the next space, as in zsh:
  *
- *   wordAt("/pomodoro ho fix", 12) -> { before: "/pomodoro ", word: "ho", after: " fix" }
- *   wordAt("/pomodoro ", 10)       -> { before: "/pomodoro ", word: "", after: "" }
+ *   wordAt("/project ho fix", 11) -> { before: "/project ", word: "ho", after: " fix" }
+ *   wordAt("/pomodoro ", 10)      -> { before: "/pomodoro ", word: "", after: "" }
  */
 function wordAt(line: string, cursor: number): { before: string; word: string; after: string } {
   const start = cursor - (/\S*$/.exec(line.slice(0, cursor))?.[0].length ?? 0);
@@ -205,7 +204,7 @@ function lookup(name: string): CommandSpec | undefined {
   return Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
 }
 
-/** "/pomodoro <project> <intention>" */
+/** "/pomodoro <intention>" */
 function usage(name: string, spec: CommandSpec): string {
   return [`/${name}`, ...spec.args.map((arg) => arg.syntax)].join(" ");
 }

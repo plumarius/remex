@@ -356,7 +356,7 @@ function moveInHistory(
 
 /**
  * The rest of a command, dimmed after the cursor, such as " <intention>" after
- * "/pomodoro honk". It shows only while the cursor is at the end of a one-line
+ * "/pomodoro". It shows only while the cursor is at the end of a one-line
  * text and the hint fits on the cursor's row. `room` is the width of the text.
  */
 function ArgsHint({ text, input, room, theme }: { text: string; input: TextareaRenderable | null; room: number; theme: Theme }) {

@@ -175,7 +175,7 @@ function runTo(remex: Remex, host: { now: Date }, end: Date) {
 
 test("a full pomodoro: the countdown, the break, then nothing, and the record", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 1, project: "honk", intention: "server login" });
 
   runTo(remex, host, at(25));
@@ -201,52 +201,47 @@ test("a full pomodoro: the countdown, the break, then nothing, and the record", 
 
 test("/stop records a cut pomodoro with its real minutes, and the next one is number 2", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   host.now = at(12);
   remex.submit("/stop");
   await settle();
   expect(host.pomodoroEntries).toMatchObject([{ minutes: 12, cut: true }]);
   expect(remex.snapshot().timer).toEqual({ kind: "idle" });
 
-  remex.submit("/pomodoro honk tests");
+  remex.submit("/pomodoro tests");
   expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 2 });
   expect(timerLines(remex)[1]).toBe("pomodoro 1 cut: 12m on honk.");
 });
 
 test("a second /pomodoro while one runs is an error and keeps the running one", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   host.now = at(3);
-  remex.submit("/pomodoro honk something else");
+  remex.submit("/pomodoro something else");
   expect(remex.snapshot().timer).toMatchObject({ intention: "server login" });
   expect(timerLines(remex).at(-1)).toBe("pomodoro 1 on honk is still running: '/stop' ends it");
 });
 
-test("a wrong project or a missing intention shows the right form", async () => {
+test("a missing intention shows the right form", async () => {
   const { remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro web server login");
-  remex.submit("/pomodoro honk");
+  remex.submit("/pomodoro");
   remex.submit("/stop");
-  expect(timerLines(remex)).toEqual([
-    "unknown project 'web': use one of honk",
-    "use: /pomodoro <project> <intention>",
-    "no pomodoro or break is running",
-  ]);
+  expect(timerLines(remex)).toEqual(["use: /pomodoro <intention>", "no pomodoro or break is running"]);
   expect(remex.snapshot().timer).toEqual({ kind: "idle" });
 });
 
 test("a /pomodoro during a break ends the break", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro honk one");
+  remex.submit("/pomodoro one");
   runTo(remex, host, at(26));
   await settle();
-  remex.submit("/pomodoro honk two");
+  remex.submit("/pomodoro two");
   expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 2, intention: "two" });
 });
 
 test("quitting and starting again before the end continues the countdown", async () => {
   const first = await startAt(at(0), OPEN);
-  first.remex.submit("/pomodoro honk server login");
+  first.remex.submit("/pomodoro server login");
   first.host.now = at(7);
   first.remex.quit();
   await settle();
@@ -262,7 +257,7 @@ test("quitting and starting again before the end continues the countdown", async
 
 test("starting again after the end records the pomodoro as cut, up to when remex stopped", async () => {
   const first = await startAt(at(0), OPEN);
-  first.remex.submit("/pomodoro honk server login");
+  first.remex.submit("/pomodoro server login");
   first.host.now = at(7);
   first.remex.quit();
   await settle();
@@ -281,7 +276,7 @@ test("starting again after the end records the pomodoro as cut, up to when remex
 
 test("a running pomodoro saves the time once a minute, for a crash", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   host.now = new Date(at(0).getTime() + 30_000);
   remex.tick();
   await settle();
@@ -294,7 +289,7 @@ test("a running pomodoro saves the time once a minute, for a crash", async () =>
 
 test("a pomodoro across 4:00 belongs to the day it started in, and the sidebar moves to the new day", async () => {
   const { host, remex } = await startAt(new Date(2026, 11, 10, 3, 50), OPEN);
-  remex.submit("/pomodoro honk late");
+  remex.submit("/pomodoro late");
   runTo(remex, host, new Date(2026, 11, 10, 4, 15));
   await settle();
   expect(host.pomodoroEntries).toMatchObject([{ intention: "late", minutes: 25 }]);
@@ -324,7 +319,7 @@ test("each line to the coach carries the focus of the last 7 days, today's new p
   await settle();
   expect(host.messages.at(-1)).toMatchObject({ facts: "current project: honk\nhonk | facts not read yet | 7 days: 40m | last pomodoro: 6 days ago" });
 
-  remex.submit("/pomodoro honk login");
+  remex.submit("/pomodoro login");
   runTo(remex, host, new Date(2026, 11, 9, 9, 30));
   remex.submit("hi");
   await settle();
@@ -385,7 +380,7 @@ test("a pomodoro older than 90 days is not looked at", async () => {
 
 test("after the computer slept past the end, the pomodoro counts up to the last tick, cut", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   runTo(remex, host, at(3));
   host.now = at(120);
   remex.tick();
@@ -412,17 +407,17 @@ test("a broken running.json does not hide the day's record", async () => {
 
 test("the end of the break sends the second notification; /stop and a restart send none", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   runTo(remex, host, at(30));
   expect(host.notifications.map((n) => n.body)).toEqual(['Pomodoro done: honk, "server login"', "Break is over"]);
 
-  remex.submit("/pomodoro honk two");
+  remex.submit("/pomodoro two");
   runTo(remex, host, at(35));
   remex.submit("/stop");
   remex.tick();
   expect(host.notifications).toHaveLength(2);
 
-  remex.submit("/pomodoro honk three");
+  remex.submit("/pomodoro three");
   remex.quit();
   await settle();
   const restarted = testHost();
@@ -437,7 +432,7 @@ test("the end of the break sends the second notification; /stop and a restart se
 test('with "notifications": false, no notification is sent', async () => {
   const quiet: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, pomodoro: { ...DEFAULT_SETTINGS.pomodoro, notifications: false } } };
   const { host, remex } = await startAt(at(0), OPEN, quiet);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   runTo(remex, host, at(30));
   expect(remex.snapshot().timer).toEqual({ kind: "idle" });
   expect(host.notifications).toEqual([]);
@@ -446,7 +441,7 @@ test('with "notifications": false, no notification is sent', async () => {
 test("work and its break that end in one tick send one banner, the newest", async () => {
   const short: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, pomodoro: { ...DEFAULT_SETTINGS.pomodoro, breakMinutes: 1 } } };
   const { host, remex } = await startAt(at(0), OPEN, short);
-  remex.submit("/pomodoro honk server login");
+  remex.submit("/pomodoro server login");
   runTo(remex, host, new Date(at(24).getTime() + 50_000));
   host.now = new Date(at(26).getTime() + 30_000);
   remex.tick();
@@ -633,7 +628,7 @@ test("the facts of a day left open do not show a pomodoro that runs today", asyn
   host.now = new Date(2026, 11, 10, 9, 0);
   host.pomodoroEntries = [POMODORO_YESTERDAY];
   const remex = await Remex.start(host, ONE_PROJECT);
-  remex.submit("/pomodoro honk today's work");
+  remex.submit("/pomodoro today's work");
   await remex.open();
   const opening = host.messages.find((m) => m.kind === "opening");
   expect(opening?.kind === "opening" && opening.leftOpen?.dayFacts).not.toContain("running now");
@@ -723,7 +718,7 @@ test("/project and a click select the current project, save it, and say so", asy
 
 test("the current project cannot change while a pomodoro works, and can during its break", async () => {
   const { host, remex } = await startTwo();
-  remex.submit("/pomodoro honk login");
+  remex.submit("/pomodoro login");
   remex.selectProject("remex");
   expect(remex.snapshot().current).toBe("honk" as ProjectName);
   expect(timerLines(remex).at(-1)).toBe("pomodoro 1 on honk is still running: '/stop' ends it");
@@ -732,13 +727,32 @@ test("the current project cannot change while a pomodoro works, and can during i
   expect(remex.snapshot().current).toBe("remex" as ProjectName);
 });
 
-test("a pomodoro on another project makes it the current one, and says so", async () => {
-  const { host, remex } = await startTwo();
-  remex.submit("/pomodoro remex tests");
-  await settle();
-  expect(remex.snapshot().current).toBe("remex" as ProjectName);
-  expect(host.savedCurrent).toBe("remex");
-  expect(timerLines(remex)[0]).toBe("current project: remex");
+test("/pomodoro works on the current project", async () => {
+  const { remex } = await startTwo("remex");
+  remex.submit("/pomodoro tests");
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", project: "remex", intention: "tests" });
+  expect(timerLines(remex)).toEqual(['pomodoro 1 on remex: "tests", until 10:25.']);
+});
+
+test("with no projects, /pomodoro says why it cannot start", async () => {
+  const host = testHost();
+  const remex = await Remex.start(host, { kind: "ok", settings: DEFAULT_SETTINGS, projects: [] });
+  remex.submit("/pomodoro tests");
+  expect(timerLines(remex)).toEqual(["cannot start a pomodoro: the config has no projects"]);
+});
+
+test("an intention that starts with another project's name gets a note on how to switch", async () => {
+  const { remex } = await startTwo("remex");
+  remex.submit("/pomodoro honk login");
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", project: "remex", intention: "honk login" });
+  expect(timerLines(remex)).toEqual([
+    'pomodoro 1 on remex: "honk login", until 10:25.',
+    "this pomodoro is on remex: to work on honk, '/stop', then '/project honk'",
+  ]);
+  // The current project's own name is just a word of the intention.
+  remex.submit("/stop");
+  remex.submit("/pomodoro remex docs");
+  expect(timerLines(remex).at(-1)).toBe('pomodoro 2 on remex: "remex docs", until 10:25.');
 });
 
 test("/project on the current project answers", async () => {
@@ -748,8 +762,8 @@ test("/project on the current project answers", async () => {
 });
 
 test("a pomodoro that goes on after a restart makes its project the current one", async () => {
-  const first = await startTwo();
-  first.remex.submit("/pomodoro remex tests");
+  const first = await startTwo("remex");
+  first.remex.submit("/pomodoro tests");
   first.host.now = at(5);
   first.remex.quit();
   await settle();

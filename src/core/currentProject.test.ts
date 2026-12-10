@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProjectName } from "./config.ts";
-import { CurrentProjectStore, startingProject } from "./currentProject.ts";
+import { CurrentProjectStore, otherProjectNamedFirst, startingProject } from "./currentProject.ts";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -11,6 +11,15 @@ afterEach(async () => {
 });
 
 const projects = [{ name: "honk" as ProjectName }, { name: "remex" as ProjectName }];
+
+test("an intention that starts with another project's name names that project", () => {
+  const remex = "remex" as ProjectName;
+  expect(otherProjectNamedFirst("honk login", projects, remex)).toBe("honk" as ProjectName);
+  expect(otherProjectNamedFirst("honk", projects, remex)).toBe("honk" as ProjectName);
+  expect(otherProjectNamedFirst("remex login", projects, remex)).toBeNull();
+  expect(otherProjectNamedFirst("fix honk login", projects, remex)).toBeNull();
+  expect(otherProjectNamedFirst("honky login", projects, remex)).toBeNull();
+});
 
 test("the starting project is the first choice the config still has, or else the first project", () => {
   expect(startingProject(["remex"], projects)).toBe("remex" as ProjectName);

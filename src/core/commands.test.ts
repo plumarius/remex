@@ -9,17 +9,20 @@ test("a line without '/' is chat", () => {
   expect(parseInput("  hello  ")).toEqual({ kind: "chat", text: "hello" });
 });
 
-test("/pomodoro takes a project and the rest of the line as the intention", () => {
-  expect(parseInput("/pomodoro honk server  login ")).toEqual({
+test("/pomodoro takes the rest of the line as the intention", () => {
+  expect(parseInput("/pomodoro server  login ")).toEqual({
     kind: "command",
-    command: { name: "pomodoro", project: "honk", intention: "server  login" },
+    command: { name: "pomodoro", intention: "server  login" },
+  });
+  // A word that is also a project name is part of the intention now.
+  expect(parseInput("/pomodoro honk login")).toEqual({
+    kind: "command",
+    command: { name: "pomodoro", intention: "honk login" },
   });
 });
 
-test("/pomodoro without a project or an intention shows the right form", () => {
-  const use = { kind: "error", message: "use: /pomodoro <project> <intention>" } as const;
-  expect(parseInput("/pomodoro")).toEqual(use);
-  expect(parseInput("/pomodoro honk")).toEqual(use);
+test("/pomodoro without an intention shows the right form", () => {
+  expect(parseInput("/pomodoro")).toEqual({ kind: "error", message: "use: /pomodoro <intention>" });
 });
 
 test("/project takes one project name", () => {
@@ -35,12 +38,11 @@ test("commands without arguments take none", () => {
 });
 
 test("the hint shows the part of a command still to type", () => {
-  expect(argsHint("/pom")).toBe("odoro <project> <intention>");
-  expect(argsHint("/pomodoro")).toBe(" <project> <intention>");
-  expect(argsHint("/pomodoro ")).toBe("<project> <intention>");
-  expect(argsHint("/pomodoro hon")).toBe(" <intention>");
-  expect(argsHint("/pomodoro honk ")).toBe("<intention>");
-  expect(argsHint("/pomodoro honk s")).toBeNull();
+  expect(argsHint("/pom")).toBe("odoro <intention>");
+  expect(argsHint("/pomodoro")).toBe(" <intention>");
+  expect(argsHint("/pomodoro ")).toBe("<intention>");
+  expect(argsHint("/pomodoro s")).toBeNull();
+  expect(argsHint("/project ")).toBe("<project>");
   expect(argsHint("/s")).toBe("top");
   expect(argsHint("/stop")).toBeNull();
   expect(argsHint("/")).toBeNull();
@@ -60,28 +62,27 @@ test("Tab completes a command name, prefix matches first, then fuzzy ones", () =
 test("a completed command goes in with a space after it and the cursor after the space", () => {
   const [first] = completions("/pom", 4, sources);
   expect(first).toMatchObject({ line: "/pomodoro ", cursor: 10, label: "/pomodoro", highlights: [0, 1, 2, 3] });
-  expect(first?.detail).toBe("Start a focus block on a project");
+  expect(first?.detail).toBe("Start a focus block on the current project");
   expect(completions("  /qu", 5, sources)[0]).toMatchObject({ line: "  /quit ", cursor: 8 });
 });
 
-test("Tab completes the project of /pomodoro from the config", () => {
-  expect(labels("/pomodoro ho")).toEqual(["honk", "hotline"]);
-  expect(labels("/pomodoro ")).toEqual(["honk", "hotline", "remex"]);
-  expect(labels("/pom ho")).toEqual([]);
-  expect(completions("/pomodoro ho", 12, sources)[0]).toMatchObject({ line: "/pomodoro honk ", cursor: 15, highlights: [0, 1] });
+test("Tab completes the project of /project from the config", () => {
+  expect(labels("/project ho")).toEqual(["honk", "hotline"]);
+  expect(labels("/project ")).toEqual(["honk", "hotline", "remex"]);
+  expect(labels("/proj ho")).toEqual([]);
+  expect(completions("/project ho", 11, sources)[0]).toMatchObject({ line: "/project honk ", cursor: 14, highlights: [0, 1] });
 });
 
 test("Tab completes the word at the cursor and keeps the text after it", () => {
   // The cursor is after "ho", in the middle of the line.
-  const line = "/pomodoro ho fix login";
-  expect(completions(line, 12, sources)[0]).toMatchObject({ line: "/pomodoro honk fix login", cursor: 14 });
+  expect(completions("/project ho x", 11, sources)[0]).toMatchObject({ line: "/project honk x", cursor: 13 });
   // The word goes on to the next space, as in zsh.
-  expect(completions("/pomodoro hox", 11, sources).map((match) => match.label)).toEqual([]);
+  expect(completions("/project hox", 10, sources).map((match) => match.label)).toEqual([]);
 });
 
 test("Tab completes nothing in chat, in the intention, or after a command without arguments", () => {
   expect(labels("hello ho")).toEqual([]);
-  expect(labels("/pomodoro honk fi")).toEqual([]);
+  expect(labels("/pomodoro ho")).toEqual([]);
   expect(labels("/quit ho")).toEqual([]);
   expect(labels("/foo ho")).toEqual([]);
   expect(labels("say /po")).toEqual([]);
