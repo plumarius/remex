@@ -100,3 +100,116 @@ function parseLastChange(data: unknown): Date | null {
   const date = Array.isArray(data) ? data[0]?.commit?.committer?.date : undefined;
   return typeof date === "string" ? new Date(date) : null;
 }
+
+/** What happened in a repo during one day, for the close of the day. */
+export interface DayWork {
+  /** Pull requests merged during the day. */
+  merged: number;
+  /** Of those, the ones that belong to the milestone: they have it, or an issue they close has it. */
+  inMilestone: number;
+  /**
+   * Issues of the milestone closed during the day, or why they could not be
+   * read. Its own read: when it fails, the pull requests still count.
+   */
+  issuesClosed: number | { error: string };
+}
+
+export type DayWorkResult = { ok: true; work: DayWork } | { ok: false; error: string };
+
+/** The most pull requests one read counts. A day with more says "100 or more". */
+export const MAX_MERGED = 100;
+
+/**
+ * The pull requests merged in one search, with the milestone of each and of
+ * each issue it closes. The query is a GraphQL variable: no text from GitHub
+ * or from the user goes into it.
+ */
+const MERGED_QUERY = `query($q: String!) {
+  search(query: $q, type: ISSUE, first: ${MAX_MERGED}) {
+    issueCount
+    nodes {
+      ... on PullRequest {
+        milestone { number }
+        closingIssuesReferences(first: 25) { nodes { repository { nameWithOwner } milestone { number } } }
+      }
+    }
+  }
+}`;
+
+/**
+ * What happened in `repo` from `from` to `to`, against `milestone`, the
+ * current one (null when the repo has none). Two reads, run at the same time.
+ */
+export async function readDayWork(
+  gh: Gh,
+  repo: RepoSlug,
+  { milestone, from, to }: { milestone: number | null; from: Date; to: Date },
+): Promise<DayWorkResult> {
+  // GitHub's search takes a range of times with "..", both ends included: end
+  // one second before the next day starts.
+  const range = `${searchTime(from)}..${searchTime(new Date(to.getTime() - 1000))}`;
+  const search = gh(["api", "graphql", "-f", `query=${MERGED_QUERY}`, "-f", `q=repo:${repo} is:pr is:merged merged:${range}`]);
+  const issues =
+    milestone === null
+      ? null
+      : api(gh, `repos/${repo}/issues?milestone=${milestone}&state=closed&since=${from.toISOString()}&per_page=100`);
+  const [searched, closed] = await Promise.all([search, issues]);
+  if (!searched.ok) return searched;
+
+  let data: unknown;
+  try {
+    data = JSON.parse(searched.stdout);
+  } catch {
+    return { ok: false, error: "the search for merged pull requests did not answer with JSON" };
+  }
+  const merged = parseMerged(data, repo, milestone);
+  if (merged === null) return { ok: false, error: `unexpected search answer from GitHub for '${repo}'` };
+  return { ok: true, work: { ...merged, issuesClosed: closedIssues(closed, repo, from, to) } };
+}
+
+/** The count of the closed-issues read, or its error. No milestone: none to count. */
+function closedIssues(
+  closed: Awaited<ReturnType<typeof api>> | null,
+  repo: RepoSlug,
+  from: Date,
+  to: Date,
+): DayWork["issuesClosed"] {
+  if (closed === null) return 0;
+  if (!closed.ok) return { error: closed.error };
+  return countClosed(closed.data, from, to) ?? { error: `unexpected issues from GitHub for '${repo}'` };
+}
+
+/** "2026-12-09T07:00:00+00:00": the form GitHub's search takes. */
+function searchTime(time: Date): string {
+  return `${time.toISOString().slice(0, 19)}+00:00`;
+}
+
+/** A pull request or an issue in the search answer, as far as remex reads it. */
+type SearchNode = {
+  milestone?: { number?: unknown } | null;
+  repository?: { nameWithOwner?: unknown };
+  closingIssuesReferences?: { nodes?: SearchNode[] };
+} | null;
+
+function parseMerged(data: unknown, repo: RepoSlug, milestone: number | null): { merged: number; inMilestone: number } | null {
+  const search = (data as { data?: { search?: { issueCount?: unknown; nodes?: unknown } } })?.data?.search;
+  if (typeof search?.issueCount !== "number" || !Array.isArray(search.nodes)) return null;
+  const has = (node: SearchNode) => milestone !== null && node?.milestone?.number === milestone;
+  // A pull request can close an issue in another repo, where the same number
+  // is another milestone. GitHub's repo names ignore case.
+  const ownIssue = (issue: SearchNode) =>
+    String(issue?.repository?.nameWithOwner ?? "").toLowerCase() === repo.toLowerCase() && has(issue);
+  const prs = search.nodes as SearchNode[];
+  const inMilestone = prs.filter((pr) => has(pr) || (pr?.closingIssuesReferences?.nodes ?? []).some(ownIssue)).length;
+  return { merged: search.issueCount, inMilestone };
+}
+
+/** The issues in a GitHub answer closed from `from` to `to`; pull requests do not count. */
+function countClosed(data: unknown, from: Date, to: Date): number | null {
+  if (!Array.isArray(data)) return null;
+  return data.filter((issue) => {
+    if (issue?.pull_request !== undefined || typeof issue?.closed_at !== "string") return false;
+    const closedAt = new Date(issue.closed_at);
+    return closedAt >= from && closedAt < to;
+  }).length;
+}

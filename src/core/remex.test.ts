@@ -369,3 +369,97 @@ test("work and its break that end in one tick send one banner, the newest", asyn
   remex.tick();
   expect(host.notifications.map((n) => n.body)).toEqual(["Break is over"]);
 });
+
+// /close.
+
+test("/close reads the day's pomodoros, GitHub and plan, and the coach closes the day", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  host.pomodoroEntries = [{ project: "honk" as ProjectName, intention: "login", start: at(0).toISOString(), minutes: 25, cut: false }];
+  host.dayWork["me/honk"] = { ok: true, work: { merged: 3, inMilestone: 1, issuesClosed: 1 } };
+  host.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## Plan\nFinish the login.\n";
+  host.now = new Date(2026, 11, 9, 18, 0);
+  remex.submit("/close");
+  await settle();
+  await settle();
+
+  const close = host.messages.at(-1);
+  expect(close?.kind).toBe("close");
+  if (close?.kind !== "close") return;
+  expect(close.closed).toBe(false);
+  expect(close.dayFacts).toContain("honk | focused 25m in 1 pomodoro | 3 pull requests merged | milestone not known");
+  expect(close.dayFacts).toContain("The plan of the morning:\nFinish the login.");
+  // The whole remex day, from 04:00 to 04:00.
+  expect(host.dayWorkCalls).toEqual([
+    { repo: "me/honk", milestone: null, from: new Date(2026, 11, 9, 4, 0), to: new Date(2026, 11, 10, 4, 0) },
+  ]);
+  expect(remex.snapshot().lines.at(-1)).toEqual({ kind: "coach", text: "(close)" });
+});
+
+test("/close uses the current milestone of the facts", async () => {
+  const host = testHost({
+    "me/honk": {
+      ok: true,
+      facts: { milestone: { number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }, lastChange: null },
+    },
+  });
+  host.statuses = OPEN;
+  host.dayWork["me/honk"] = { ok: true, work: { merged: 3, inMilestone: 1, issuesClosed: 1 } };
+  const remex = await Remex.start(host, ONE_PROJECT);
+  await remex.refreshFacts();
+  remex.submit("/close");
+  await settle();
+  await settle();
+  expect(host.dayWorkCalls[0]?.milestone).toBe(5);
+  const close = host.messages.at(-1);
+  expect(close?.kind === "close" && close.dayFacts).toContain('3 pull requests merged: 1 for milestone "Hosted honk", 2 not');
+});
+
+test("a second /close on the same day says the record is saved", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  host.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## Plan\nx\n\n## What happened\n25m focused.\n";
+  remex.submit("/close");
+  await settle();
+  await settle();
+  const close = host.messages.at(-1);
+  expect(close?.kind === "close" && close.closed).toBe(true);
+});
+
+test("/close on a day not opened yet closes it without the opening, and marks it open", async () => {
+  const { host, remex } = await startAt(at(0));
+  remex.submit("/close");
+  await settle();
+  await settle();
+  expect(host.messages.map((m) => m.kind)).toEqual(["close"]);
+  expect(host.statuses).toEqual({ "2026-12-09": "open" });
+});
+
+test("/close with no projects is an error, and calls no model", async () => {
+  const { host, remex } = await startAt(at(0), OPEN, { kind: "ok", settings: DEFAULT_SETTINGS, projects: [] });
+  remex.submit("/close");
+  await settle();
+  expect(host.messages).toEqual([]);
+  expect(timerLines(remex)).toEqual(["no projects in the config: there is no day to close"]);
+});
+
+test("/close waits for the coach turn before it, which may save the plan", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  const turn = host.coach.turn;
+  host.coach.turn = async (input) => {
+    await settle();
+    host.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## Plan\nThe login.\n";
+    return turn(input);
+  };
+  remex.submit("The login.");
+  remex.submit("/close");
+  for (let i = 0; i < 5; i++) await settle();
+  const close = host.messages.at(-1);
+  expect(close?.kind === "close" && close.dayFacts).toContain("The plan of the morning:\nThe login.");
+});
+
+test("a failed GitHub read at the close shows its error", async () => {
+  const { remex } = await startAt(at(0), OPEN);
+  remex.submit("/close");
+  await settle();
+  await settle();
+  expect(timerLines(remex)).toContain("cannot read the day of honk from GitHub: no day work for 'me/honk'");
+});

@@ -1,0 +1,93 @@
+// The facts of one day, for the close of the day: focused time from the
+// pomodoro record, the pull requests and issues from GitHub, and the plan of
+// the morning. Built in code and given to the coach as text, like the facts
+// block: the model never counts.
+//
+//   The day 2026-12-09, from 04:00 to 04:00 the next morning.
+//   Focused in total: 2h 30m in 6 pomodoros (1 cut).
+//   honk | focused 2h 30m in 6 pomodoros (1 cut) | 31 pull requests merged: 4 for milestone "Hosted honk", 27 not | 3 issues of "Hosted honk" closed
+//   big | no focused time | no pull requests merged | no milestone
+
+import type { Day } from "../shared/day.ts";
+import type { ProjectName } from "./config.ts";
+import { MAX_MERGED, type DayWorkResult } from "./github.ts";
+import { durationLine, type PomodoroEntry, type Timer } from "./pomodoro.ts";
+import type { ProjectView } from "./projects.ts";
+
+/** What remex knows about a project's milestone at the close. */
+export type MilestoneAtClose = { title: string } | "none" | "unknown";
+
+/** What GitHub said about a project's day, or why there is nothing. */
+export type ProjectDay = { kind: "read"; milestone: MilestoneAtClose; work: DayWorkResult } | { kind: "no repo"; note: string };
+
+export function closeFactsBlock({
+  day,
+  projects,
+  entries,
+  github,
+  plan,
+  timer,
+}: {
+  day: Day;
+  projects: readonly ProjectView[];
+  /** The day's pomodoros, finished and cut. */
+  entries: readonly PomodoroEntry[];
+  github: ReadonlyMap<ProjectName, ProjectDay>;
+  /** The text under "## Plan" in the day's file, or null. */
+  plan: string | null;
+  /** The timer now: a running pomodoro is not in `entries` yet. */
+  timer: Timer;
+}): string {
+  const focused = (name: string) => {
+    const own = entries.filter((entry) => entry.project === name);
+    return own.length === 0 ? "no focused time" : `focused ${focusedLine(own)}`;
+  };
+  // Pomodoros of a project that left the config still count in the total.
+  const listed = new Set<string>(projects.map((project) => project.name));
+  const others = [...new Set(entries.map((entry) => entry.project))].filter((name) => !listed.has(name));
+  const lines = [
+    `The day ${day}, from 04:00 to 04:00 the next morning.`,
+    `Focused in total: ${focusedLine(entries)}.`,
+    ...projects.map((project) => [project.name, focused(project.name), ...githubParts(github.get(project.name))].join(" | ")),
+    ...others.map((name) => [name, focused(name), "not in the config"].join(" | ")),
+    ...(timer.kind === "work" ? [`A pomodoro on ${timer.project} is running now; it is not counted yet.`] : []),
+    plan === null ? "No plan was saved this morning." : `The plan of the morning:\n${plan}`,
+  ];
+  return lines.join("\n");
+}
+
+/** "2h 30m in 6 pomodoros (1 cut)", or "none: no pomodoros". */
+function focusedLine(entries: readonly PomodoroEntry[]): string {
+  if (entries.length === 0) return "none: no pomodoros";
+  const total = entries.reduce((sum, entry) => sum + entry.minutes, 0);
+  const cut = entries.filter((entry) => entry.cut).length;
+  const count = entries.length === 1 ? "1 pomodoro" : `${entries.length} pomodoros`;
+  return `${durationLine(total)} in ${count}${cut > 0 ? ` (${cut} cut)` : ""}`;
+}
+
+function githubParts(day: ProjectDay | undefined): string[] {
+  if (day === undefined) return ["GitHub not read"];
+  if (day.kind === "no repo") return [`no GitHub facts: ${day.note}`];
+  // The error is gh's own message, such as "HTTP 401": it says what to fix.
+  if (!day.work.ok) return [`cannot read GitHub: ${day.work.error}`];
+  const { merged, inMilestone, issuesClosed } = day.work.work;
+  const milestone = day.milestone;
+  const prs = merged === 1 ? "1 pull request merged" : `${merged} pull requests merged`;
+  if (milestone === "none") return [merged === 0 ? "no pull requests merged" : prs, "no milestone"];
+  if (milestone === "unknown") return [merged === 0 ? "no pull requests merged" : prs, "milestone not known"];
+  // The title is text from GitHub: JSON quotes it, so it reads as data.
+  const title = JSON.stringify(milestone.title);
+  // The split looks at the first MAX_MERGED pull requests only.
+  const counted = Math.min(merged, MAX_MERGED);
+  const split =
+    merged === 0
+      ? "no pull requests merged"
+      : `${prs}: ${inMilestone} for milestone ${title}, ${counted - inMilestone} not${merged > MAX_MERGED ? ` (of the first ${MAX_MERGED})` : ""}`;
+  const issues =
+    typeof issuesClosed !== "number"
+      ? `cannot read the closed issues of ${title}: ${issuesClosed.error}`
+      : issuesClosed === 1
+        ? `1 issue of ${title} closed`
+        : `${issuesClosed} issues of ${title} closed`;
+  return [split, issues];
+}

@@ -3,8 +3,11 @@
 // read-only `gh api` calls remex makes with fixed data, and never uses the
 // network. Point remex at it with REMEX_GH_BIN=dev/fakegh.
 //
-// - remex-demo/big has two open milestones and a commit from today.
-// - Every other repo has no milestone and a commit from 14 days ago.
+// - remex-demo/big has two open milestones and a commit from today. Today it
+//   merged 3 pull requests: one with the milestone "Hosted demo", one that
+//   closes an issue of it, one with neither; and 1 issue of it was closed.
+// - Every other repo has no milestone, a commit from 14 days ago, and nothing
+//   merged today.
 // - FAKEGH_FAIL=1 makes every call fail, as with no network.
 
 const [command, path = ""] = process.argv.slice(2);
@@ -15,7 +18,23 @@ if (command !== "api") fail(`fakegh: unknown command '${command}'`);
 const DAY = 86_400_000;
 const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 
-const route = /^repos\/([\w.-]+\/[\w.-]+)\/(milestones|commits)\b/.exec(path);
+if (path === "graphql") {
+  // The search for the pull requests merged in a day (github.ts, readDayWork).
+  const q = process.argv.find((arg) => arg.startsWith("q=")) ?? "";
+  const merged = q.includes("repo:remex-demo/big ")
+    ? [
+        { milestone: { number: 2 }, closingIssuesReferences: { nodes: [] } },
+        {
+          milestone: null,
+          closingIssuesReferences: { nodes: [{ repository: { nameWithOwner: "remex-demo/big" }, milestone: { number: 2 } }] },
+        },
+        { milestone: null, closingIssuesReferences: { nodes: [] } },
+      ]
+    : [];
+  answer({ data: { search: { issueCount: merged.length, nodes: merged } } });
+}
+
+const route = /^repos\/([\w.-]+\/[\w.-]+)\/(milestones|commits|issues)\b/.exec(path);
 if (!route) fail(`fakegh: no answer for 'gh api ${path}'`);
 const [, repo, what] = route;
 const big = repo === "remex-demo/big";
@@ -29,6 +48,9 @@ if (what === "milestones") {
         ]
       : [],
   );
+} else if (what === "issues") {
+  // The closed issues of a milestone: one closed an hour ago in big.
+  answer(big ? [{ number: 12, closed_at: daysFromNow(-1 / 24) }] : []);
 } else {
   answer([{ sha: "abc123", commit: { committer: { date: daysFromNow(big ? 0 : -14) } } }]);
 }

@@ -1,5 +1,5 @@
 // What remex sends the coach on each turn: the facts block, and the prompt
-// for a typed line, the opening of the day, or the welcome back.
+// for a typed line, the opening of the day, the welcome back, or the close.
 //
 // Every number the coach uses comes from here: the model never counts.
 
@@ -19,7 +19,12 @@ export type Message =
    */
   | { kind: "opening"; at: Date; facts: string; lastDay: string | null; destination: Destination }
   /** A later start on the same day. */
-  | { kind: "welcome back"; at: Date; facts: string };
+  | { kind: "welcome back"; at: Date; facts: string }
+  /**
+   * /close: the facts of `day`, from closeFactsBlock. `closed` says that its
+   * day file already holds the record, from an earlier /close.
+   */
+  | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean };
 
 /** The first project, and whether its destination file exists yet. */
 export interface Destination {
@@ -86,6 +91,9 @@ export function promptFor(message: Message): string {
         `Open the day. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
         "Then say 2 to 4 sentences: one concrete fact about the first project, one line for each other project, and one question: what does the developer want done by the end of today?",
         "When a project's facts could not be read, say so in plain words, with no numbers for it.",
+        ...(message.lastDay === null
+          ? []
+          : [`When ${message.lastDay} has resume notes, say in a few words where the developer wanted to restart.`]),
         `The developer's answer is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
         destination.exists
           ? `${file} says where ${destination.project} is going. Set new ideas against it today.`
@@ -96,8 +104,19 @@ export function promptFor(message: Message): string {
       return [
         `${time} remex started again, later the same day.`,
         facts,
-        "Welcome the developer back in at most 2 short sentences, such as one about the plan of the day. Do not open the day again, and do not repeat the facts.",
+        `Welcome the developer back in at most 2 short sentences, such as one about the plan of the day: read it under "## Plan" in ${dayFile(dayOf(message.at))}, if it exists. Do not open the day again, and do not repeat the facts.`,
       ].join("\n\n");
+    case "close": {
+      const file = dayFile(message.day);
+      return [
+        `${time} The developer typed /close: close the day ${message.day}.`,
+        facts,
+        `The facts of the day ${message.day}, from remex:\n${message.dayFacts}`,
+        message.closed
+          ? `${file} already holds the record of this day. Show the record as it is, and ask whether to redo it. Redo it only after a yes, as your rules describe.`
+          : `Close the day as your rules describe. Start with the facts of the day next to the plan, then ask how the developer sees the day. The record goes in ${file}.`,
+      ].join("\n\n");
+    }
     default:
       return message satisfies never;
   }

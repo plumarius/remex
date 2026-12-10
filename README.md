@@ -21,6 +21,7 @@ starts with `/` is a command:
 |---|---|
 | `/pomodoro honk server login` | Starts 25 minutes of work on the project `honk`, with the intention "server login". A 5 minute break follows by itself. |
 | `/stop` | Ends the pomodoro early, and its minutes still count. During a break, ends the break. |
+| `/close` | Ends the day: the coach sets the day's numbers next to the plan, asks how you saw it and where to restart, and saves the record in `days/`. |
 | `/quit` | Leaves remex, like Ctrl+C. |
 
 The status bar counts down, and the sidebar shows each project's focused time
