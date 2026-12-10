@@ -12,8 +12,7 @@ to the fun part, or to a new idea, and the project that mattered stops moving.
 remex is a coach that keeps asking where each project is going and what comes
 next.
 
-The coach starts from facts. Each morning it
-coach reads what remex gathered: the milestone and its due date, the issues
+The coach starts from facts. Each morning it reads what remex gathered: the milestone and its due date, the issues
 closed, a red CI on main, the pull requests you left open, the commits you
 never pushed, and the minutes you spent on each project this week. Then it
 asks for your plan and your energy.
