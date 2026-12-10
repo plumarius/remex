@@ -341,7 +341,10 @@ test("a pomodoro record that cannot be read says so to the coach, and the next l
   remex.submit("hi");
   await settle();
   expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | pomodoros: could not read" });
-  expect(timerLines(remex)).toContain("cannot read the pomodoros of the last days: EACCES");
+  // Once per line: the greeting before it has nothing to send, and reads nothing.
+  expect(timerLines(remex).filter((line) => line.startsWith("cannot read the pomodoros"))).toEqual([
+    "cannot read the pomodoros of the last days: EACCES",
+  ]);
 
   host.pomodoros.days = days;
   remex.submit("hi again");

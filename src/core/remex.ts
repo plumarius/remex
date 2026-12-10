@@ -245,8 +245,11 @@ export class Remex {
       const coach = this.#host.coach;
       const at = this.#host.clock.now();
       const day = dayOf(at);
+      const isNew = (await coach.dayStatus(day)) === "new";
+      // Before a typed line on a day already open, there is nothing to send.
+      if (!isNew && !atStart) return;
       const facts = await this.#factsBlock();
-      if ((await coach.dayStatus(day)) === "new") {
+      if (isNew) {
         const destination = { project: firstProject.name, exists: await coach.hasFile(projectFile(firstProject.name)) };
         const leftOpen = await this.#leftOpen(day);
         const result = await this.#coachTurn({
@@ -260,7 +263,7 @@ export class Remex {
         if (result.ok) await coach.setDayStatus(day, "open");
         // Offered once: a yes closes it in its file, a no ends it.
         if (result.ok && leftOpen !== null) await coach.setDayStatus(leftOpen.day, "close offered");
-      } else if (atStart) {
+      } else {
         await this.#coachTurn({ kind: "welcome back", at, facts });
       }
     })().finally(() => {
