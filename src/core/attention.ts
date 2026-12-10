@@ -73,6 +73,8 @@ export interface OpenPulls {
   moreMine: number;
   /** By other people: only a count, since their titles are text from outside. */
   others: number;
+  /** Open pull requests that were not read, the oldest of a repo with many: their authors are not known. */
+  unread: number;
 }
 
 /** The most pull requests the coach sees by title, per repo. */
@@ -112,6 +114,7 @@ export function openPulls(pulls: readonly OpenPull[], total: number, viewer: str
   return {
     mine: mine.slice(0, MAX_PULLS),
     moreMine: Math.max(0, mine.length - MAX_PULLS),
-    others: Math.max(0, total - mine.length),
+    others: pulls.length - mine.length,
+    unread: Math.max(0, total - pulls.length),
   };
 }

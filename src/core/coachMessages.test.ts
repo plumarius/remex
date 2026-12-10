@@ -13,7 +13,7 @@ const AT = new Date(2026, 11, 9, 10, 40);
 const name = (text: string) => text as ProjectName;
 const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", repo: `me/${text}` as RepoSlug } });
 
-const NO_PULLS: Read<OpenPulls> = { ok: true, value: { mine: [], moreMine: 0, others: 0 } };
+const NO_PULLS: Read<OpenPulls> = { ok: true, value: { mine: [], moreMine: 0, others: 0, unread: 0 } };
 const GREEN: Read<MainCi> = { ok: true, value: { branch: "main", failed: [] } };
 
 const known = (facts: Extract<FactsState, { kind: "known" }>["facts"], stale: string | null = null): FactsState => ({
@@ -109,10 +109,11 @@ test("open pull requests get lines under their project", () => {
             ],
             moreMine: 2,
             others: 2,
+            unread: 30,
           },
         }),
       ],
-      [name("one"), pulls({ ok: true, value: { mine: [], moreMine: 0, others: 1 } })],
+      [name("one"), pulls({ ok: true, value: { mine: [], moreMine: 0, others: 1, unread: 1 } })],
       [name("quiet"), pulls(NO_PULLS)],
       [name("unread"), pulls({ ok: false, error: "gh: Server Error (HTTP 502)" })],
     ]),
@@ -128,10 +129,12 @@ test("open pull requests get lines under their project", () => {
       '  PR #25 "chore: release 0.4.0" | open 3 days | checks pass',
       '  PR #33 "feat: \\"CSV\\"" | open 1 day | checks running',
       '  PR #34 "wip" | opened today | draft | checks fail | conflicts',
-      "  2 more of yours are open",
+      "  2 more by you or bots are open",
       "  2 pull requests by others are open",
+      "  30 older open pull requests were not read",
       "one | facts not read yet | pomodoros: could not read",
       "  1 pull request by others is open",
+      "  1 older open pull request was not read",
       "quiet | facts not read yet | pomodoros: could not read",
       "unread | facts not read yet | pomodoros: could not read",
       "  pull requests: could not read (HTTP 502)",

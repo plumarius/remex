@@ -135,7 +135,7 @@ test("a red main and open pull requests reach the coach, and each refresh reads 
   const host = testHost({ "me/honk": { ok: false, error: "no network" } });
   host.attention["me/honk"] = {
     ci: { ok: true, value: { branch: "main", failed: [{ workflow: "ci", at: new Date(2026, 11, 9, 8, 30) }] } },
-    pulls: { ok: true, value: { mine: [], moreMine: 0, others: 1 } },
+    pulls: { ok: true, value: { mine: [], moreMine: 0, others: 1, unread: 0 } },
   };
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.open();

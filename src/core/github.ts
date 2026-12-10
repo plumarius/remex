@@ -92,11 +92,16 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
 
 /** What needs attention in `repo`. Each read fails on its own. */
 export async function readAttention(gh: Gh, repo: RepoSlug): Promise<Attention> {
-  const [ci, pulls] = await Promise.all([readMainCi(gh, repo), readPulls(gh, repo)]);
+  const [ci, pulls] = await Promise.all([settled(readMainCi(gh, repo)), settled(readPulls(gh, repo))]);
   return { ci, pulls };
 }
 
-/** The most open pull requests one read sees, newest first. Older ones count as by others. */
+/** A read that throws is a failed read, so it does not take the other reads with it. */
+function settled<T>(read: Promise<Read<T>>): Promise<Read<T>> {
+  return read.catch((err) => ({ ok: false, error: String(err) }));
+}
+
+/** The most open pull requests one read sees, newest first. Older ones are counted as not read. */
 const PULLS_READ = 100;
 
 /**
@@ -155,12 +160,13 @@ function parsePulls(data: unknown): OpenPulls | null {
   if (typeof viewer !== "string" || typeof list?.totalCount !== "number" || !Array.isArray(list.nodes)) return null;
   const pulls: OpenPull[] = [];
   for (const p of list.nodes as PullNode[]) {
-    if (typeof p?.number !== "number" || typeof p.title !== "string" || typeof p.createdAt !== "string") return null;
+    const opened = new Date(typeof p?.createdAt === "string" ? p.createdAt : NaN);
+    if (typeof p?.number !== "number" || typeof p.title !== "string" || Number.isNaN(opened.getTime())) return null;
     const state = p.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state;
     pulls.push({
       number: p.number,
       title: p.title,
-      opened: new Date(p.createdAt),
+      opened,
       draft: p.isDraft === true,
       checks: (typeof state === "string" ? CHECKS[state] : undefined) ?? "none",
       // GitHub works out conflicts later: until then it says UNKNOWN, read as no conflicts.

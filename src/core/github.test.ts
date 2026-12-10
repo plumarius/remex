@@ -150,8 +150,10 @@ test("open pull requests by you and by bots show in full, oldest first; others o
         { number: 40, title: "feat: export", opened: at("2026-12-09T08:00:00Z"), draft: true, checks: "fail", conflicts: true },
       ],
       moreMine: 0,
-      // 2 read, by "stranger" and by a gone account, and 2 more GitHub did not send.
-      others: 4,
+      // By "stranger" and by a gone account.
+      others: 2,
+      // GitHub has 7 open, and sent the newest 5: the authors of the 2 older ones are not known.
+      unread: 2,
     },
   });
   const call = gh.calls.find((args) => args[1] === "graphql") ?? [];
@@ -172,9 +174,21 @@ test("more than 10 of your pull requests: the oldest 10 show, and the rest count
 test("a pull request read that fails, or of another shape, says so, and CI is still read", async () => {
   const failed = await readAttention(fakeGh(MAIN), repo);
   expect(failed.pulls).toEqual({ ok: false, error: "HTTP 404" });
-  const odd = await readAttention(fakeGh({ ...pulls([pull({ title: null })]), "/workflows/1/runs": { workflow_runs: [] }, ...MAIN }), repo);
-  expect(odd.pulls).toEqual({ ok: false, error: "unexpected pull requests from GitHub for 'me/honk'" });
-  expect(odd.ci).toEqual({ ok: true, value: { branch: "main", failed: [] } });
+  for (const bad of [pull({ title: null }), pull({ createdAt: "" })]) {
+    const odd = await readAttention(fakeGh({ ...pulls([bad]), "/workflows/1/runs": { workflow_runs: [] }, ...MAIN }), repo);
+    expect(odd.pulls).toEqual({ ok: false, error: "unexpected pull requests from GitHub for 'me/honk'" });
+    expect(odd.ci).toEqual({ ok: true, value: { branch: "main", failed: [] } });
+  }
+});
+
+test("a read that throws fails on its own: the other read still counts", async () => {
+  const gh: Gh = async (args) => {
+    if (args[1] === "graphql") throw new Error("boom");
+    return fakeGh({ ...MAIN, "/workflows/1/runs": { workflow_runs: [] } })(args);
+  };
+  const read = await readAttention(gh, repo);
+  expect(read.pulls).toEqual({ ok: false, error: "Error: boom" });
+  expect(read.ci).toEqual({ ok: true, value: { branch: "main", failed: [] } });
 });
 
 test("a failed call is a failed read, with gh's message", async () => {

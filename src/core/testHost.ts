@@ -61,7 +61,7 @@ export function testHost(
     readAttention: async (repo: string): Promise<Attention> =>
       host.attention[repo] ?? {
         ci: { ok: true, value: { branch: "main", failed: [] } },
-        pulls: { ok: true, value: { mine: [], moreMine: 0, others: 0 } },
+        pulls: { ok: true, value: { mine: [], moreMine: 0, others: 0, unread: 0 } },
       },
     /** What readDayWork answers, by repo, and each call it got. */
     dayWork: {} as Record<string, DayWorkResult>,

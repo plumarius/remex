@@ -93,7 +93,7 @@ function attentionLines({ ci, pulls }: Attention, today: Day): string[] {
  */
 function pullLines(pulls: Read<OpenPulls>, today: Day): string[] {
   if (!pulls.ok) return [couldNotRead("pull requests", pulls.error)];
-  const { mine, moreMine, others } = pulls.value;
+  const { mine, moreMine, others, unread } = pulls.value;
   const lines = mine.map(({ number, title, opened, draft, checks, conflicts }) => {
     const days = daysBetween(dayOf(opened), today);
     const age = days <= 0 ? "opened today" : `open ${days} ${days === 1 ? "day" : "days"}`;
@@ -101,8 +101,9 @@ function pullLines(pulls: Read<OpenPulls>, today: Day): string[] {
     const parts = [`PR #${number} ${JSON.stringify(title)}`, age, draft && "draft", `checks ${checks}`, conflicts && "conflicts"];
     return parts.filter((part) => part !== false).join(" | ");
   });
-  if (moreMine > 0) lines.push(`${moreMine} more of yours ${moreMine === 1 ? "is" : "are"} open`);
+  if (moreMine > 0) lines.push(`${moreMine} more by you or bots ${moreMine === 1 ? "is" : "are"} open`);
   if (others > 0) lines.push(others === 1 ? "1 pull request by others is open" : `${others} pull requests by others are open`);
+  if (unread > 0) lines.push(`${unread} older open ${unread === 1 ? "pull request was" : "pull requests were"} not read`);
   return lines;
 }
 
