@@ -28,8 +28,11 @@ import type { RepoSlug } from "./repo.ts";
 /** One line of the chat. Each kind has its own label on screen, so color is never the only sign. */
 export type ChatLine =
   | { kind: "you"; text: string }
-  /** The coach's answer. It grows while the answer streams in. */
-  | { kind: "coach"; text: string }
+  /**
+   * The coach's answer, in markdown. It grows while the answer streams in, and
+   * `streaming` is set until the turn ends.
+   */
+  | { kind: "coach"; text: string; streaming?: true }
   | { kind: "error"; text: string }
   /** A message from remex itself, not from the coach. */
   | { kind: "note"; text: string };
@@ -384,7 +387,7 @@ export class Remex {
     let answer = "";
     const onText = (piece: string) => {
       answer += piece;
-      const line: ChatLine = { kind: "coach", text: answer };
+      const line: ChatLine = { kind: "coach", text: answer, streaming: true };
       if (at === null) {
         at = this.#state.lines.length;
         this.#add(line);
@@ -402,7 +405,12 @@ export class Remex {
       .catch(
       (err): TurnResult => ({ ok: false, error: String(err) }),
     );
-    this.#set({ turnsRunning: this.#state.turnsRunning - 1 });
+    // The answer is complete: the screen draws it as a finished document.
+    const { lines } = this.#state;
+    this.#set({
+      turnsRunning: this.#state.turnsRunning - 1,
+      lines: at === null ? lines : lines.with(at, { kind: "coach", text: lines[at]?.text ?? "" }),
+    });
     if (!result.ok && !this.#quitting.signal.aborted) {
       this.#add({ kind: "error", text: `the coach stopped: ${result.error}` });
     }
