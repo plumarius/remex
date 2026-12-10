@@ -104,7 +104,11 @@ const ChatRow = memo(function ChatRow({ line, theme, markdown }: { line: ChatLin
       </text>
       {line.kind === "coach" ? (
         <markdown
+          // Without flexBasis 0 the block starts at the width of its text, and
+          // then never fits the room beside the label and the scrollbar: the
+          // end of each long line is cut off.
           flexGrow={1}
+          flexBasis={0}
           content={line.text}
           streaming={line.streaming === true}
           syntaxStyle={markdown}

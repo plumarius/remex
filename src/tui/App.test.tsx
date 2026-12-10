@@ -242,6 +242,22 @@ test("the coach's markdown shows with its marks hidden", async () => {
   expect(bold.every((span) => (span.attributes & TextAttributes.BOLD) !== 0)).toBe(true);
 });
 
+test("a long answer wraps inside the chat, also beside the scrollbar", async () => {
+  const host = testHost();
+  const answer = "What do you want done by the end of today, and what is left of the login page?";
+  host.coach.turn = async (input) => {
+    input.onText(answer);
+    return { ok: true, text: answer };
+  };
+  // Three turns fill this small chat, so its scrollbar shows.
+  const app = await renderApp({ host, size: { width: 80, height: 16 } });
+  for (const line of ["one", "two", "three"]) await app.type(line);
+  const screen = await app.screen();
+  expect(screen).toMatch(/[▄█]/);
+  expect(screen).toMatch(/by the end of\s+│?\s*│[^]*today, and what is left/);
+  expect(screen).not.toMatch(/end of to[▄█ ]*│/);
+});
+
 test("an answer still arriving draws an open bold as bold, with no marks", async () => {
   const host = testHost();
   slowCoach(host, ["The plan was **finish", " the lo"]);
