@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
+import type { ProjectName } from "../core/config.ts";
+import type { Startup } from "../core/projects.ts";
 import { Remex } from "../core/remex.ts";
+import type { RepoSlug } from "../core/repo.ts";
 import { App } from "./App.tsx";
 import { DARK } from "./theme.ts";
 
-async function renderApp(size = { width: 100, height: 24 }) {
+const NO_PROJECTS: Startup = { kind: "ok", projects: [] };
+
+async function renderApp({ size = { width: 100, height: 24 }, startup = NO_PROJECTS } = {}) {
   let quits = 0;
-  const remex = new Remex({ quit: () => void quits++ });
+  const remex = new Remex({ quit: () => void quits++ }, startup);
   const setup = await testRender(<App remex={remex} theme={{ colors: DARK, motion: false }} />, size);
   const screen = async () => {
     await act(async () => setup.renderOnce());
@@ -54,6 +59,47 @@ test("/quit and Ctrl+C both quit", async () => {
 });
 
 test("a narrow terminal hides the sidebar", async () => {
-  const app = await renderApp({ width: 70, height: 20 });
+  const app = await renderApp({ size: { width: 70, height: 20 } });
   expect(await app.screen()).not.toContain("projects");
+});
+
+const name = (n: string) => n as ProjectName;
+
+test("the sidebar lists the projects in file order, with a note for each problem", async () => {
+  // Short enough that the list does not fit: no name may get squeezed out.
+  const app = await renderApp({
+    size: { width: 100, height: 16 },
+    startup: {
+      kind: "ok",
+      projects: [
+        { name: name("zeta"), repo: { kind: "github", repo: "someone/zeta" as RepoSlug } },
+        { name: name("alpha"), repo: { kind: "problem", note: "not a git clone" } },
+        { name: name("mid"), repo: { kind: "problem", note: "no GitHub origin" } },
+        { name: name("last"), repo: { kind: "problem", note: "path not found" } },
+      ],
+    },
+  });
+  const sidebar = (await app.screen())
+    .split("\n")
+    .map((row) => row.slice(70))
+    .join("\n");
+  expect(sidebar).toMatch(/zeta[^]*alpha[^]*not a git clone[^]*mid[^]*no GitHub origin[^]*last[^]*path not found/);
+});
+
+test("no config file: the chat says where to create it, with an example", async () => {
+  const app = await renderApp({
+    size: { width: 110, height: 30 },
+    startup: { kind: "missing", file: "/tmp/r/config.json" },
+  });
+  const screen = await app.screen();
+  expect(screen).toMatch(/remex\s+No config file yet\. Create '\/tmp\/r\/config\.json'/);
+  expect(screen).toContain('{ "name": "honk", "path": "~/code/honk" },');
+  expect(screen).toContain("no projects yet");
+});
+
+test("a config with a problem shows one error line that names the file", async () => {
+  const app = await renderApp({
+    startup: { kind: "invalid", file: "/tmp/r/config.json", problem: "two projects are named 'a'" },
+  });
+  expect(await app.screen()).toMatch(/error\s+cannot use '\/tmp\/r\/config\.json': two projects are named 'a'/);
 });

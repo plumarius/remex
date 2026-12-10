@@ -2,12 +2,39 @@
 // through snapshot() and subscribe(), and sends each typed line to submit().
 
 import { type Command, parseInput } from "./commands.ts";
+import { EXAMPLE_CONFIG } from "./config.ts";
+import type { ProjectView, Startup } from "./projects.ts";
 
 /** One line of the chat. Each kind has its own label on screen, so color is never the only sign. */
-export type ChatLine = { kind: "you"; text: string } | { kind: "error"; text: string };
+export type ChatLine =
+  | { kind: "you"; text: string }
+  | { kind: "error"; text: string }
+  /** A message from remex itself, not from the coach. */
+  | { kind: "note"; text: string };
 
 interface RemexState {
   readonly lines: readonly ChatLine[];
+  /** In the order of the config file. */
+  readonly projects: readonly ProjectView[];
+}
+
+/** The state remex starts with: the projects, and what the chat says about the config. */
+function startState(startup: Startup): RemexState {
+  switch (startup.kind) {
+    case "ok":
+      return { lines: [], projects: startup.projects };
+    case "missing": {
+      const line: ChatLine = {
+          kind: "note",
+          text: `No config file yet. Create '${startup.file}' with your projects, like this:\n\n${EXAMPLE_CONFIG}\n\nThen start remex again.`,
+      };
+      return { lines: [line], projects: [] };
+    }
+    case "invalid":
+      return { lines: [{ kind: "error", text: `cannot use '${startup.file}': ${startup.problem}` }], projects: [] };
+    default:
+      return startup satisfies never;
+  }
 }
 
 /** What remex asks of the program around it. */
@@ -17,12 +44,13 @@ interface Host {
 }
 
 export class Remex {
-  #state: RemexState = { lines: [] };
+  #state: RemexState;
   readonly #listeners = new Set<() => void>();
   readonly #host: Host;
 
-  constructor(host: Host) {
+  constructor(host: Host, startup: Startup) {
     this.#host = host;
+    this.#state = startState(startup);
   }
 
   /** The state now. A new object after each change, so React sees the change. */
