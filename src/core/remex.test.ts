@@ -738,7 +738,21 @@ test("with no projects, /pomodoro says why it cannot start", async () => {
   const host = testHost();
   const remex = await Remex.start(host, { kind: "ok", settings: DEFAULT_SETTINGS, projects: [] });
   remex.submit("/pomodoro tests");
-  expect(timerLines(remex)).toEqual(["cannot start a pomodoro: the config has no projects"]);
+  expect(timerLines(remex)).toEqual(["cannot start a pomodoro: no project is configured"]);
+});
+
+test("an intention that starts with another project's name gets a note on how to switch", async () => {
+  const { remex } = await startTwo("remex");
+  remex.submit("/pomodoro honk login");
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", project: "remex", intention: "honk login" });
+  expect(timerLines(remex)).toEqual([
+    'pomodoro 1 on remex: "honk login", until 10:25.',
+    "this pomodoro is on remex: to work on honk, '/stop', then '/project honk'",
+  ]);
+  // The current project's own name is just a word of the intention.
+  remex.submit("/stop");
+  remex.submit("/pomodoro remex docs");
+  expect(timerLines(remex).at(-1)).toBe('pomodoro 2 on remex: "remex docs", until 10:25.');
 });
 
 test("/project on the current project answers", async () => {

@@ -587,18 +587,23 @@ export class Remex {
 
   /** Starts work on the current project. A break that runs ends: the user chose to work again. */
   #startPomodoro(intention: string): void {
+    if (this.#refuseWhileWorking()) return;
     const project = this.#state.current;
     if (project === null) {
-      this.#add({ kind: "error", text: "cannot start a pomodoro: the config has no projects" });
+      this.#add({ kind: "error", text: "cannot start a pomodoro: no project is configured" });
       return;
     }
-    if (this.#refuseWhileWorking()) return;
     const now = this.#host.clock.now();
     const { day, entries } = this.#state.pomodoros;
     const earlier = day === dayOf(now) ? entries.length : 0;
     const timer = startWork({ project, intention, earlier, now, lengths: this.#pomodoro });
     this.#set({ timer, now });
     this.#add({ kind: "note", text: startLine(timer) });
+    // The old form, "/pomodoro honk login", now reads "honk login" as the intention.
+    const [first] = intention.split(/\s/);
+    if (first !== project && this.#state.projects.some((p) => p.name === first)) {
+      this.#add({ kind: "note", text: `this pomodoro is on ${project}: to work on ${first}, '/stop', then '/project ${first}'` });
+    }
     this.#saveTimer(timer, now);
   }
 
