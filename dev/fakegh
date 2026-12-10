@@ -8,10 +8,14 @@
 //   closes an issue of it, one with neither; and 1 issue of it was closed.
 //   On its default branch, main, the newest run of the workflow "ci" failed
 //   2 hours ago, and "release" passed. "old ci" is disabled.
+//   Its open pull requests: #41 by you (the login "you"), a draft with
+//   failing checks and conflicts, opened today; #40, the release by a bot,
+//   opened 3 days ago, with no checks; and one by someone else.
 // - Every other repo has no milestone, a commit from 14 days ago, nothing
-//   merged today, and a green main.
+//   merged today, a green main, and no open pull requests.
 // - FAKEGH_FAIL=1 makes every call fail, as with no network.
 // - FAKEGH_FAIL_CI=1 makes only the read of the workflow runs fail, with HTTP 502.
+// - FAKEGH_FAIL_PULLS=1 makes only the read of the open pull requests fail, with HTTP 502.
 
 const [command, path = ""] = process.argv.slice(2);
 
@@ -22,6 +26,34 @@ const DAY = 86_400_000;
 const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 
 if (path === "graphql") {
+  const owner = process.argv.find((arg) => arg.startsWith("owner="));
+  if (owner !== undefined) {
+    // The open pull requests (github.ts, readPulls).
+    if (process.env.FAKEGH_FAIL_PULLS) fail("gh: Server Error (HTTP 502)");
+    const big = owner === "owner=remex-demo" && process.argv.includes("name=big");
+    const pull = (number: number, title: string, daysAgo: number, author: object, more: object) => ({
+      number,
+      title,
+      createdAt: daysFromNow(-daysAgo),
+      isDraft: false,
+      mergeable: "MERGEABLE",
+      author,
+      commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+      ...more,
+    });
+    const nodes = big
+      ? [
+          pull(42, "Add a theme", 1, { __typename: "User", login: "someone" }, {}),
+          pull(41, "feat: export as CSV", 0, { __typename: "User", login: "you" }, {
+            isDraft: true,
+            mergeable: "CONFLICTING",
+            commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] },
+          }),
+          pull(40, "chore: release 0.4.0", 3, { __typename: "Bot", login: "github-actions" }, {}),
+        ]
+      : [];
+    answer({ data: { viewer: { login: "you" }, repository: { pullRequests: { totalCount: nodes.length, nodes } } } });
+  }
   // The search for the pull requests merged in a day (github.ts, readDayWork).
   const q = process.argv.find((arg) => arg.startsWith("q=")) ?? "";
   const merged = q.includes("repo:remex-demo/big ")

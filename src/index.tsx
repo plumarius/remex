@@ -9,7 +9,7 @@ import { spawnClaude } from "./core/claude.ts";
 import { Coach } from "./core/coach.ts";
 import { systemPrompt } from "./core/coachPrompt.ts";
 import { remexDir } from "./core/config.ts";
-import { readAttention, readDayWork, readFacts, spawnGh } from "./core/github.ts";
+import { readDayWork, readFacts, readMainCi, readPulls, spawnGh } from "./core/github.ts";
 import { PomodoroStore } from "./core/pomodoroStore.ts";
 import { InputHistoryStore } from "./core/inputHistory.ts";
 import { CurrentProjectStore } from "./core/currentProject.ts";
@@ -52,7 +52,8 @@ const remex = await Remex.start(
   {
     clock: systemClock,
     readFacts: (repo) => readFacts(gh, repo),
-    readAttention: (repo) => readAttention(gh, repo),
+    readMainCi: (repo) => readMainCi(gh, repo),
+    readPulls: (repo) => readPulls(gh, repo),
     readDayWork: (repo, range) => readDayWork(gh, repo, range),
     coach,
     pomodoros: new PomodoroStore(dir),

@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
 import { type Destination, factsBlock, promptFor } from "./coachMessages.ts";
 import type { ProjectName } from "./config.ts";
-import type { Attention, MainCi, Read } from "./attention.ts";
+import type { Attention, MainCi, OpenPulls, Read } from "./attention.ts";
+import { QUIET } from "./testHost.ts";
 import type { FactsState } from "./facts.ts";
 import type { ProjectView } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
@@ -48,7 +49,7 @@ test("the facts block has one line per project, with a milestone and without", (
 });
 
 test("a workflow that failed on the default branch gets a line under its project", () => {
-  const ci = (read: Read<MainCi>): Attention => ({ ci: read });
+  const ci = (read: Read<MainCi>): Attention => ({ ...QUIET, ci: read });
   const projects = ["red", "green", "unread", "down", "waiting"].map(github);
   const block = factsBlock({
     attention: new Map([
@@ -85,6 +86,58 @@ test("a workflow that failed on the default branch gets a line under its project
       "down | facts not read yet | pomodoros: could not read",
       "  ci: could not read",
       "waiting | facts not read yet | pomodoros: could not read",
+    ].join("\n"),
+  );
+});
+
+test("open pull requests get lines under their project", () => {
+  const pulls = (read: Read<OpenPulls>): Attention => ({ ...QUIET, pulls: read });
+  const pull = { number: 25, title: "chore: release 0.4.0", opened: new Date(2026, 11, 6, 10, 0), draft: false, checks: "pass", conflicts: false } as const;
+  const block = factsBlock({
+    attention: new Map([
+      [
+        name("busy"),
+        pulls({
+          ok: true,
+          value: {
+            mine: [
+              pull,
+              { number: 33, title: 'feat: "CSV"', opened: new Date(2026, 11, 8, 23, 0), draft: false, checks: "running", conflicts: false },
+              { number: 34, title: "wip", opened: new Date(2026, 11, 9, 7, 0), draft: true, checks: "fail", conflicts: true },
+              // 9 more: the facts block shows 10 in all, and counts the other 2.
+              ...Array.from({ length: 9 }, (_, i) => ({ ...pull, number: i + 1, title: "old", opened: new Date(2026, 11, 1, 10, 0) })),
+            ],
+            others: 2,
+            unread: 30,
+          },
+        }),
+      ],
+      [name("one"), pulls({ ok: true, value: { mine: [], others: 1, unread: 1 } })],
+      [name("quiet"), QUIET],
+      [name("unread"), pulls({ ok: false, error: "gh: Server Error (HTTP 502)" })],
+    ]),
+    projects: ["busy", "one", "quiet", "unread"].map(github),
+    facts: new Map(),
+    focus: null,
+    today: TODAY,
+    current: null,
+  });
+  expect(block).toBe(
+    [
+      "busy | facts not read yet | pomodoros: could not read",
+      '  PR #25 "chore: release 0.4.0" | opened 3 days ago | checks pass',
+      '  PR #33 "feat: \\"CSV\\"" | opened yesterday | checks running',
+      '  PR #34 "wip" | opened today | draft | checks fail | conflicts',
+      ...[1, 2, 3, 4, 5, 6, 7].map((n) => `  PR #${n} "old" | opened 8 days ago | checks pass`),
+      "  2 more pull requests by you or bots are open",
+      "  2 pull requests by others are open",
+      "  30 older pull requests not read",
+      "one | facts not read yet | pomodoros: could not read",
+      "  1 pull request by others is open",
+      "  1 older pull request not read",
+      "quiet | facts not read yet | pomodoros: could not read",
+      "unread | facts not read yet | pomodoros: could not read",
+      "  pull requests: could not read (HTTP 502)",
     ].join("\n"),
   );
 });

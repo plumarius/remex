@@ -131,21 +131,29 @@ test("the opening carries the facts as they are after the first read", async () 
   expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days" });
 });
 
-test("a red main reaches the coach, and each refresh reads it again, with no old value kept", async () => {
+test("a red main and open pull requests reach the coach; each refresh reads them again, and each fails on its own", async () => {
   const host = testHost({ "me/honk": { ok: false, error: "no network" } });
-  host.attention["me/honk"] = { ci: { ok: true, value: { branch: "main", failed: [{ workflow: "ci", at: new Date(2026, 11, 9, 8, 30) }] } } };
+  host.attention["me/honk"] = {
+    ci: { ok: true, value: { branch: "main", failed: [{ workflow: "ci", at: new Date(2026, 11, 9, 8, 30) }] } },
+    pulls: { ok: true, value: { mine: [], others: 1, unread: 0 } },
+  };
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.open();
-  expect(host.messages[0]?.facts).toBe('current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days\n  main: "ci" failed today at 08:30');
+  expect(host.messages[0]?.facts).toBe(
+    'current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days\n  main: "ci" failed today at 08:30\n  1 pull request by others is open',
+  );
 
-  // A read that throws becomes the line's error: the red from before is not kept.
-  host.readAttention = async () => {
+  // A read that throws becomes the line's error: the old value is not kept.
+  // The other read still counts.
+  host.readPulls = async () => {
     throw new Error("HTTP 502");
   };
   await remex.refreshFacts();
   remex.submit("hi");
   await Bun.sleep(0);
-  expect(host.messages[1]?.facts).toBe("current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days\n  ci: could not read (HTTP 502)");
+  expect(host.messages[1]?.facts).toBe(
+    'current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days\n  main: "ci" failed today at 08:30\n  pull requests: could not read (HTTP 502)',
+  );
 });
 
 test("the opening shows as a coach line, with no line from the user", async () => {

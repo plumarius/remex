@@ -9,7 +9,7 @@ import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type PomodoroSettings, type ProjectName } from "./config.ts";
-import type { Attention } from "./attention.ts";
+import { type Attention, type MainCi, type OpenPulls, type Read, settled } from "./attention.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
 import {
   catchUp,
@@ -107,8 +107,10 @@ export interface Host {
   quit(): void;
   /** Reads one repo's facts from GitHub. */
   readFacts(repo: RepoSlug): Promise<FactsResult>;
-  /** Reads what needs attention in one repo. Each part fails on its own, as a value. */
-  readAttention(repo: RepoSlug): Promise<Attention>;
+  /** Reads CI on one repo's default branch. */
+  readMainCi(repo: RepoSlug): Promise<Read<MainCi>>;
+  /** Reads one repo's open pull requests. */
+  readPulls(repo: RepoSlug): Promise<Read<OpenPulls>>;
   /** Reads what happened in one repo from `from` to `to`, against the milestone with that number. */
   readDayWork(repo: RepoSlug, range: { milestone: number | null; from: Date; to: Date }): Promise<DayWorkResult>;
   coach: Pick<
@@ -247,10 +249,13 @@ export class Remex {
   async #refreshProject({ name, repo }: ProjectView): Promise<void> {
     if (repo.kind !== "github") return;
     // A read that throws, such as a bug in parsing, shows on screen like a failed read.
-    const [read, needs] = await Promise.all([
+    // Each part of what needs attention is its own read, and fails on its own.
+    const [read, ci, pulls] = await Promise.all([
       this.#host.readFacts(repo.repo).catch((err): FactsResult => ({ ok: false, error: String(err) })),
-      this.#host.readAttention(repo.repo).catch((err): Attention => ({ ci: { ok: false, error: String(err) } })),
+      settled(this.#host.readMainCi(repo.repo)),
+      settled(this.#host.readPulls(repo.repo)),
     ]);
+    const needs: Attention = { ci, pulls };
     const now = this.#host.clock.now();
     const facts = new Map(this.#state.facts);
     facts.set(name, nextFactsState(this.#state.facts.get(name) ?? { kind: "reading" }, read, now));

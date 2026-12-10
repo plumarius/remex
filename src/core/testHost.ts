@@ -15,6 +15,12 @@ import { type Day, dayOf } from "../shared/day.ts";
 /** 2026-12-09 at 10:40 local time, a Wednesday. */
 export const TEST_NOW = new Date(2026, 11, 9, 10, 40);
 
+/** Nothing needs attention: a green main and no open pull requests. Tests spread it and change one part. */
+export const QUIET: Attention = {
+  ci: { ok: true, value: { branch: "main", failed: [] } },
+  pulls: { ok: true, value: { mine: [], others: 0, unread: 0 } },
+};
+
 export function testHost(
   facts: Record<string, FactsResult> = {},
 ): Host & {
@@ -56,10 +62,10 @@ export function testHost(
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
-    /** What readAttention answers, by repo. A repo not in it has a green main. */
+    /** What readMainCi and readPulls answer, by repo. A repo not in it has nothing that needs attention. */
     attention: {} as Record<string, Attention>,
-    readAttention: async (repo: string): Promise<Attention> =>
-      host.attention[repo] ?? { ci: { ok: true, value: { branch: "main", failed: [] } } },
+    readMainCi: async (repo: string) => (host.attention[repo] ?? QUIET).ci,
+    readPulls: async (repo: string) => (host.attention[repo] ?? QUIET).pulls,
     /** What readDayWork answers, by repo, and each call it got. */
     dayWork: {} as Record<string, DayWorkResult>,
     dayWorkCalls: [] as { repo: string; milestone: number | null; from: Date; to: Date }[],

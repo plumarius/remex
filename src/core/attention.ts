@@ -4,7 +4,7 @@
 // mislead. Each goes on a line under its project's line in the facts block.
 //
 // The decisions are pure functions of plain values (failedWorkflows). The
-// reads are in github.ts.
+// reads are in github.ts; remex.ts puts the parts together.
 
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
@@ -14,6 +14,7 @@ export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 /** What needs attention in one project. */
 export interface Attention {
   ci: Read<MainCi>;
+  pulls: Read<OpenPulls>;
 }
 
 /** CI on the default branch: the workflows whose newest run there failed. */
@@ -62,4 +63,36 @@ export function failedWorkflows(workflows: readonly WorkflowRuns[], repo: RepoSl
     if (newest?.status === "completed" && FAILED.has(newest.conclusion)) failed.push({ workflow: name, at: newest.updatedAt });
   }
   return failed;
+}
+
+/** The open pull requests of a repo. */
+export interface OpenPulls {
+  /** By the developer (the login `gh` uses) or by bots, oldest first. */
+  mine: Pull[];
+  /** By other people: only a count, since their titles are text from outside. */
+  others: number;
+  /** Open pull requests that were not read, the oldest of a repo with many: their authors are not known. */
+  unread: number;
+}
+
+/** The state of the checks on a pull request's newest commit. */
+export type Checks = "pass" | "fail" | "running" | "none";
+
+/** An open pull request by the developer or a bot. */
+export interface Pull {
+  number: number;
+  /** Written by the developer, or by a bot. */
+  title: string;
+  opened: Date;
+  draft: boolean;
+  checks: Checks;
+  conflicts: boolean;
+}
+
+/**
+ * A read that throws, such as a bug in parsing, becomes a failed read, so it
+ * does not take the other parts of `Attention` with it.
+ */
+export function settled<T>(read: Promise<Read<T>>): Promise<Read<T>> {
+  return read.catch((err) => ({ ok: false, error: String(err) }));
 }
