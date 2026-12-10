@@ -9,11 +9,14 @@ import { spawnClaude } from "./claude.ts";
 const FAKE = resolve(import.meta.dir, "../../dev/fakeclaude");
 
 /** One attempt with `bin` (dev/fakeclaude by default), `env` set while it runs. */
-async function run(env: Record<string, string> = {}, options: { abortAfterMs?: number; bin?: string } = {}) {
+async function run(
+  env: Record<string, string> = {},
+  options: { abortAfterMs?: number; bin?: string; folders?: string[] } = {},
+) {
   const dir = await mkdtemp(join(tmpdir(), "remex-claude-"));
   const log = join(dir, "args.log");
   Object.assign(process.env, { FAKECLAUDE_DELAY_MS: "5", FAKECLAUDE_LOG: log, ...env });
-  const claude = spawnClaude({ bin: options.bin ?? FAKE, cwd: dir, model: "sonnet", systemPrompt: "be a coach" });
+  const claude = spawnClaude({ bin: options.bin ?? FAKE, cwd: dir, model: "sonnet", systemPrompt: "be a coach", folders: options.folders ?? [] });
   const pieces: string[] = [];
   const controller = new AbortController();
   if (options.abortAfterMs !== undefined) setTimeout(() => controller.abort(), options.abortAfterMs);
@@ -43,13 +46,33 @@ test("the coach gets file tools only, and no MCP servers or slash commands", asy
   const { args } = await run();
   const after = (flag: string) => args[args.indexOf(flag) + 1];
   expect(args).toContain("--restricted");
-  expect(after("--tools")).toBe("Read,Edit,Write");
+  expect(after("--tools")).toBe("Read,Glob,Grep,Edit,Write");
   expect(after("--permission-mode")).toBe("acceptEdits");
   expect(after("--permission-prompts")).toBe("none");
   expect(after("--model")).toBe("sonnet");
   expect(after("--session-id")).toBe("11111111-1111-1111-1111-111111111111");
   expect(args).toContain("--strict-mcp-config");
   expect(args).toContain("--disable-slash-commands");
+});
+
+test("the coach reads the project folders, cannot change them, and never reads secrets", async () => {
+  const { args } = await run({}, { folders: ["/code/honk", "/code/notes", "/code/honk"] });
+  const addDirs = args.flatMap((arg, i) => (arg === "--add-dir" ? [args[i + 1]] : []));
+  expect(addDirs).toEqual(["/code/honk", "/code/notes"]);
+  const start = args.indexOf("--disallowedTools") + 1;
+  const end = args.findIndex((arg, i) => i >= start && arg.startsWith("--"));
+  const denies = args.slice(start, end);
+  expect(denies).toEqual([
+    "Read(**/.env*)",
+    "Read(**/*.pem)",
+    "Read(**/*.key)",
+    "Read(**/id_rsa*)",
+    "Read(**/id_ed25519*)",
+    "Read(**/.git/**)",
+    "Read(**/node_modules/**)",
+    "Edit(//code/honk/**)",
+    "Edit(//code/notes/**)",
+  ]);
 });
 
 test("a turn that ends on narration shows the final answer instead", async () => {

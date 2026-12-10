@@ -45,7 +45,9 @@ one, it goes on after a restart while its time has not run out.
 remex needs the [GitHub CLI](https://cli.github.com) (`gh`) and
 [Claude Code](https://claude.com/claude-code) (`claude`), both logged in. The
 coach runs `claude` with your own login. It can read and write files in
-remex's folder, and nothing else: no shell, no other files, no network.
+remex's folder. It can read, but not change, your projects' folders, except
+secret files such as `.env` or `*.key`, `.git` and `node_modules`. Nothing
+else: no shell, no other files, no network.
 
 ## Settings
 
@@ -56,7 +58,7 @@ remex keeps everything in one folder, `~/.remex`. List your projects in
 {
   "projects": [
     { "name": "honk", "path": "~/code/honk" },
-    { "name": "other", "path": "~/code/other" }
+    { "name": "other", "path": "~/code/other", "read": ["~/code/other-notes"] }
   ],
   "coach": {
     "model": "sonnet",
@@ -76,6 +78,7 @@ does not know is an error, so a typo never goes unseen.
 
 | Key | What it does |
 |---|---|
+| `projects[].read` | More folders the coach may read for that project, besides its `path`. Each folder must exist. |
 | `coach.model` | The Claude model of the coach. |
 | `coach.language` | The coach's language: `en` or `es-AR`. |
 | `pomodoro.workMinutes` | The length of a pomodoro. |

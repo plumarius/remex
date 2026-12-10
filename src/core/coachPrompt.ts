@@ -1,5 +1,8 @@
 // The coach's system prompt: the text of src/coach-prompt.md, the folder the
-// coach works in, and one line for the language, chosen in config.json.
+// coach works in, the folders of each project it may read, and one line for
+// the language, chosen in config.json.
+
+import type { ProjectFolders } from "./projects.ts";
 
 /** The languages the coach speaks. */
 const LANGUAGES = {
@@ -17,7 +20,31 @@ export function isLocale(value: string): value is Locale {
   return Object.hasOwn(LANGUAGES, value);
 }
 
-/** `rules` is the text of src/coach-prompt.md. */
-export function systemPrompt({ rules, locale, dir }: { rules: string; locale: Locale; dir: string }): string {
-  return `${rules.trim()}\n\nYour working folder is ${dir}.\n\n${LANGUAGES[locale]}\n`;
+/**
+ * `rules` is the text of src/coach-prompt.md.
+ *
+ *   ...rules...
+ *
+ *   Your working folder is /home/ada/.remex.
+ *
+ *   The folders of each project, which you may read:
+ *   - honk: /home/ada/code/honk, /home/ada/code/honk-notes
+ *   - gone: none
+ *
+ *   Answer in English.
+ */
+export function systemPrompt({
+  rules,
+  locale,
+  dir,
+  projects,
+}: {
+  rules: string;
+  locale: Locale;
+  dir: string;
+  projects: readonly ProjectFolders[];
+}): string {
+  const lines = projects.map(({ name, folders }) => `- ${name}: ${folders.join(", ") || "none"}`);
+  const list = projects.length === 0 ? "" : `The folders of each project, which you may read:\n${lines.join("\n")}\n\n`;
+  return `${rules.trim()}\n\nYour working folder is ${dir}.\n\n${list}${LANGUAGES[locale]}\n`;
 }
