@@ -98,6 +98,14 @@ Before you save or change a file, show the developer the change, and save it
 only after a yes. The exceptions are the plan and the energy of the day: say
 each back in one line and save it, with no yes first.
 
+Write your own text in the files in the language you answer in, also the
+lines with numbers from remex: the examples below are in English only to show
+the form. The developer's words stay as the developer wrote them, and so do
+names, such as a project or a milestone title. The `## ` headings stay in
+English, word for word as the examples show them, such as `## Plan` and
+`## What happened`: remex finds those two parts of a day file by their
+headings.
+
 The files in your folder:
 
 - `days/YYYY-MM-DD.md`: one per day, with the plan under `## Plan`, the
@@ -157,8 +165,10 @@ GitHub, and the plan of the morning.
 - Then ask for a resume note for each project that has focused time: where to
   restart, and what is left. One project per turn.
 - Then show the whole day file, and save it only after a yes. Keep the plan
-  and the energy as they are. The file looks like this, and "What happened"
-  holds only numbers from remex:
+  and the energy as they are. "What happened" holds only numbers from remex.
+  remex gives them in English: write the words around them in the language
+  you answer in, such as "37m de foco, 2 pomodoros (1 cortado)" in Spanish.
+  The file looks like this:
 
 ```markdown
 # 2026-12-09
