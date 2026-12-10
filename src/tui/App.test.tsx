@@ -5,17 +5,18 @@ import type { ProjectName } from "../core/config.ts";
 import type { FactsResult, Milestone } from "../core/facts.ts";
 import type { Day } from "../shared/day.ts";
 import type { Startup } from "../core/projects.ts";
+import type { TurnResult } from "../core/coach.ts";
 import { Remex } from "../core/remex.ts";
-import { testHost } from "../core/testHost.ts";
+import { TEST_NOW, testHost } from "../core/testHost.ts";
 import type { RepoSlug } from "../core/repo.ts";
 import { App } from "./App.tsx";
 import { DARK } from "./theme.ts";
 
-const NO_PROJECTS: Startup = { kind: "ok", projects: [] };
+const NO_PROJECTS: Startup = { kind: "ok", projects: [], model: "sonnet" };
 
-async function renderApp({ size = { width: 100, height: 24 }, startup = NO_PROJECTS } = {}) {
+async function renderApp({ size = { width: 100, height: 24 }, startup = NO_PROJECTS, host = testHost() } = {}) {
   let quits = 0;
-  const remex = new Remex({ ...testHost(), quit: () => void quits++ }, startup);
+  const remex = await Remex.start({ ...host, quit: () => void quits++ }, startup);
   const setup = await testRender(<App remex={remex} theme={{ colors: DARK, motion: false }} />, size);
   const screen = async () => {
     await act(async () => setup.renderOnce());
@@ -28,7 +29,7 @@ async function renderApp({ size = { width: 100, height: 24 }, startup = NO_PROJE
     });
     return screen();
   };
-  return { ...setup, screen, type, quits: () => quits };
+  return { ...setup, remex, screen, type, quits: () => quits };
 }
 
 test("the screen has the chat, the sidebar, the input and the status bar", async () => {
@@ -74,6 +75,7 @@ test("the sidebar lists the projects in file order, with a note for each problem
     size: { width: 100, height: 18 },
     startup: {
       kind: "ok",
+      model: "sonnet",
       projects: [
         { name: name("zeta"), repo: { kind: "github", repo: "someone/zeta" as RepoSlug } },
         { name: name("alpha"), repo: { kind: "problem", note: "not a git clone" } },
@@ -116,8 +118,9 @@ const facts = (milestone: Partial<Milestone> | null, lastChange: Date) => ({
 });
 
 async function sidebarAfterRead(results: Record<string, FactsResult>, host = testHost(results)) {
-  const remex = new Remex(host, {
+  const remex = await Remex.start(host, {
     kind: "ok",
+    model: "sonnet",
     projects: [
       { name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } },
       { name: name("other"), repo: { kind: "github", repo: "me/other" as RepoSlug } },
@@ -176,7 +179,77 @@ test("a read that throws shows like a failed read", async () => {
   host.readFacts = async () => {
     throw new Error("parse bug");
   };
-  const remex = new Remex(host, { kind: "ok", projects: [{ name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } }] });
+  const remex = await Remex.start(host, { kind: "ok", projects: [{ name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } }], model: "sonnet" });
   await remex.refreshFacts();
   expect(remex.snapshot().facts.get(name("honk"))).toEqual({ kind: "failed", error: "Error: parse bug" });
+});
+
+test("a typed line goes to the coach with its time, and the answer shows in the chat", async () => {
+  const host = testHost();
+  const app = await renderApp({ host });
+  const screen = await app.type("hello coach");
+  expect(host.said).toEqual([{ text: "hello coach", at: TEST_NOW }]);
+  expect(screen).toMatch(/you\s+hello coach/);
+  expect(screen).toMatch(/coach\s+heard: hello coach/);
+});
+
+/** A coach whose turn waits until the test calls `finish`. */
+function slowCoach(host: ReturnType<typeof testHost>) {
+  let finish: (result: TurnResult) => void = () => {};
+  let signal: AbortSignal | null = null;
+  host.coach.turn = (input) => {
+    signal = input.signal;
+    input.onText("Let me");
+    input.onText(" think.");
+    return new Promise((resolve) => (finish = resolve));
+  };
+  return { finish: (result: TurnResult) => act(async () => finish(result)), signal: () => signal };
+}
+
+test("while the coach answers, the status bar says it is thinking", async () => {
+  const host = testHost();
+  const slow = slowCoach(host);
+  const app = await renderApp({ host });
+  const during = await app.type("hi");
+  expect(during).toContain("coach is thinking");
+  expect(during).toMatch(/coach\s+Let me think\./);
+  await slow.finish({ ok: true, text: "Let me think." });
+  expect(await app.screen()).not.toContain("coach is thinking");
+});
+
+test("a turn that fails says so, keeps what arrived, and the next line still works", async () => {
+  const host = testHost();
+  const slow = slowCoach(host);
+  const app = await renderApp({ host });
+  await app.type("hi");
+  await slow.finish({ ok: false, error: "API Error: overloaded" });
+  const screen = await app.screen();
+  expect(screen).toMatch(/coach\s+Let me think\./);
+  expect(screen).toMatch(/error\s+the coach stopped: API Error: overloaded/);
+  slow.finish = async () => {};
+  host.coach.turn = testHost().coach.turn;
+  expect(await app.type("again")).toMatch(/coach\s+heard: again/);
+});
+
+test("quitting during a turn stops it, with no error line", async () => {
+  const host = testHost();
+  const slow = slowCoach(host);
+  const app = await renderApp({ host });
+  await app.type("hi");
+  await act(async () => app.mockInput.pressCtrlC());
+  expect(slow.signal()?.aborted).toBe(true);
+  await slow.finish({ ok: false, error: "aborted" });
+  // Ctrl+C also ends the test renderer, so read the lines from remex.
+  expect(app.remex.snapshot().lines.map((line) => line.kind)).toEqual(["you", "coach"]);
+});
+
+test("today's conversation so far shows on start", async () => {
+  const host = testHost();
+  host.transcript = [
+    { from: "you", text: "morning", at: "2026-12-09T09:10:00.000Z" },
+    { from: "coach", text: "Morning. The milestone is due in 7 days.", at: "2026-12-09T09:10:05.000Z" },
+  ];
+  const app = await renderApp({ host });
+  const screen = await app.screen();
+  expect(screen).toMatch(/you\s+morning[^]*coach\s+Morning\. The milestone is due in 7 days\./);
 });

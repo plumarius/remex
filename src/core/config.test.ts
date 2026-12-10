@@ -18,6 +18,7 @@ test("a valid file lists the projects in file order, with ~ expanded", () => {
         { name: "honk", path: "/home/ada/code/honk" },
         { name: "other", path: "/srv/other" },
       ],
+      model: "sonnet",
     },
   } as never);
 });
@@ -33,6 +34,8 @@ test.each([
   ['{"projects": [{"name": "a", "path": "/a"}, {"name": "a", "path": "/b"}]}', "two projects are named 'a'"],
   ['{"projects": [{"name": 42, "path": "/a"}]}', "expected text in 'name' of project 1"],
   ['{"projects": [{"name": "honk", "path": ["/a"]}]}', "expected text in 'path' of project 'honk'"],
+  ['{"projects": [], "model": 4}', "expected text in 'model', such as 'sonnet'"],
+  ['{"projects": [], "model": " "}', "expected text in 'model', such as 'sonnet'"],
   ['{"projects": [{"name": "honk", "path": "code/honk"}]}', "project 'honk' needs a full 'path', such as '~/code/honk'"],
 ])("%s is invalid: %s", (text, problem) => {
   const result = parseConfig(text, where);
@@ -54,7 +57,10 @@ test("loadConfig says when the file is missing, and reads it when it is there", 
   expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "missing", file: join(dir, "config.json") });
 
   await writeFile(join(dir, "config.json"), '{"projects": []}');
-  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [] } });
+  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], model: "sonnet" } });
+
+  await writeFile(join(dir, "config.json"), '{"projects": [], "model": " opus "}');
+  expect(await loadConfig(dir, "/home/ada")).toEqual({ kind: "ok", config: { projects: [], model: "opus" } });
 });
 
 test("a REMEX_DIR that is a file gets a message the user can act on", async () => {

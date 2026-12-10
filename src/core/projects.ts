@@ -11,7 +11,7 @@ export interface ProjectView {
 }
 
 /** The config's projects with their repos, or why there are none. */
-export type Startup = Exclude<ConfigResult, { kind: "ok" }> | { kind: "ok"; projects: ProjectView[] };
+export type Startup = Exclude<ConfigResult, { kind: "ok" }> | { kind: "ok"; projects: ProjectView[]; model: string };
 
 /** Reads the config in `dir`, and finds each project's repo, in the order of the file. */
 export async function loadProjects(dir: string, home: string): Promise<Startup> {
@@ -20,5 +20,5 @@ export async function loadProjects(dir: string, home: string): Promise<Startup> 
   const projects = await Promise.all(
     loaded.config.projects.map(async ({ name, path }) => ({ name, repo: await findRepo(path) })),
   );
-  return { kind: "ok", projects };
+  return { kind: "ok", projects, model: loaded.config.model };
 }

@@ -1,0 +1,156 @@
+import { expect, test } from "bun:test";
+import { appendFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Day } from "../shared/day.ts";
+import type { Attempt, AttemptInput, Claude } from "./claude.ts";
+import { Coach } from "./coach.ts";
+
+const DAY = "2026-12-09" as Day;
+/** 09:10 local time on DAY. */
+const AT = new Date(2026, 11, 9, 9, 10);
+
+/** A fake claude that answers each attempt from `script`, in order, and records the calls. */
+function fakeClaude(script: Array<(input: AttemptInput) => Attempt | Promise<Attempt>>): Claude & { calls: AttemptInput[] } {
+  const calls: AttemptInput[] = [];
+  const claude = async (input: AttemptInput) => {
+    calls.push(input);
+    const step = script[calls.length - 1];
+    if (!step) throw new Error(`no answer for call ${calls.length}`);
+    return step(input);
+  };
+  return Object.assign(claude, { calls });
+}
+
+const answer = (text: string) => (input: AttemptInput): Attempt => {
+  input.onText(text);
+  return { ok: true, text };
+};
+
+async function newCoach(claude: Claude) {
+  const dir = await mkdtemp(join(tmpdir(), "remex-coach-"));
+  let id = 0;
+  const coach = new Coach({ dir, claude, newId: () => `session-${++id}` });
+  const turn = (text: string, signal = new AbortController().signal) => {
+    const texts: string[] = [];
+    const result = coach.turn({
+      day: DAY,
+      said: { text, at: AT },
+      onText: (t) => texts.push(t),
+      onReset: () => texts.push("<reset>"),
+      signal,
+    });
+    return result.then((r) => ({ result: r, texts }));
+  };
+  return { coach, dir, turn };
+}
+
+test("a normal turn streams the answer and starts the day's session", async () => {
+  const claude = fakeClaude([answer("Morning.")]);
+  const { turn, dir } = await newCoach(claude);
+  const { result, texts } = await turn("hi");
+  expect(result).toEqual({ ok: true, text: "Morning." });
+  expect(texts).toEqual(["Morning."]);
+  expect(claude.calls[0]).toMatchObject({ sessionId: "session-1", session: "new", prompt: "[09:10] hi" });
+  expect(JSON.parse(await readFile(join(dir, "sessions.json"), "utf8"))).toEqual({ [DAY]: "session-1" });
+});
+
+test("a second turn the same day resumes the same session", async () => {
+  const claude = fakeClaude([answer("one"), answer("two")]);
+  const { turn } = await newCoach(claude);
+  await turn("a");
+  await turn("b");
+  expect(claude.calls[1]).toMatchObject({ sessionId: "session-1", session: "resume" });
+});
+
+test("a stale session is retried once with a new one", async () => {
+  const claude = fakeClaude([
+    answer("one"),
+    () => ({ ok: false, reason: "stale session", error: "No conversation found" }),
+    answer("fresh"),
+  ]);
+  const { turn, dir } = await newCoach(claude);
+  await turn("a");
+  const { result } = await turn("b");
+  expect(result).toEqual({ ok: true, text: "fresh" });
+  expect(claude.calls[2]).toMatchObject({ sessionId: "session-2", session: "new" });
+  expect(JSON.parse(await readFile(join(dir, "sessions.json"), "utf8"))).toEqual({ [DAY]: "session-2" });
+});
+
+test("a turn that fails midway is not retried, and says why", async () => {
+  const claude = fakeClaude([
+    answer("one"),
+    (input) => {
+      input.onText("half");
+      return { ok: false, reason: "other", error: "API Error: overloaded" };
+    },
+    answer("next works"),
+  ]);
+  const { turn } = await newCoach(claude);
+  await turn("a");
+  expect((await turn("b")).result).toEqual({ ok: false, error: "API Error: overloaded" });
+  expect(claude.calls).toHaveLength(2);
+  // The next line still works.
+  expect((await turn("c")).result).toEqual({ ok: true, text: "next works" });
+});
+
+test("quitting during a turn stops it, with no retry", async () => {
+  const controller = new AbortController();
+  const claude = fakeClaude([
+    answer("one"),
+    async (input) => {
+      controller.abort();
+      return { ok: false, reason: "other", error: `aborted: ${input.signal.aborted}` };
+    },
+  ]);
+  const { turn } = await newCoach(claude);
+  await turn("a");
+  expect((await turn("b", controller.signal)).result).toEqual({ ok: false, error: "aborted: true" });
+  expect(claude.calls).toHaveLength(2);
+});
+
+test("the transcript keeps both sides of each turn", async () => {
+  const { turn, coach } = await newCoach(fakeClaude([answer("Morning.")]));
+  await turn("hi");
+  expect(await coach.transcript(DAY)).toEqual([
+    { from: "you", text: "hi", at: AT.toISOString() },
+    expect.objectContaining({ from: "coach", text: "Morning." }),
+  ]);
+});
+
+test("a failure before any text that is not a missing session keeps the session", async () => {
+  const claude = fakeClaude([
+    answer("one"),
+    () => ({ ok: false, reason: "other", error: "API Error: overloaded" }),
+    answer("two"),
+  ]);
+  const { turn, dir } = await newCoach(claude);
+  await turn("a");
+  expect((await turn("b")).result).toEqual({ ok: false, error: "API Error: overloaded" });
+  await turn("c");
+  expect(claude.calls.map((call) => call.sessionId)).toEqual(["session-1", "session-1", "session-1"]);
+  expect(JSON.parse(await readFile(join(dir, "sessions.json"), "utf8"))).toEqual({ [DAY]: "session-1" });
+});
+
+test("a failed turn still keeps the user's line in the transcript", async () => {
+  const { turn, coach } = await newCoach(fakeClaude([() => ({ ok: false, reason: "other", error: "API Error" })]));
+  await turn("drop the milestone");
+  expect(await coach.transcript(DAY)).toEqual([
+    { from: "you", text: "drop the milestone", at: AT.toISOString() },
+  ]);
+});
+
+test("half a line at the end of a transcript is skipped", async () => {
+  const { turn, coach, dir } = await newCoach(fakeClaude([answer("Morning.")]));
+  await turn("hi");
+  await appendFile(join(dir, "transcripts", `${DAY}.jsonl`), '{"from":"you","te');
+  expect(await coach.transcript(DAY)).toHaveLength(2);
+});
+
+test("a sessions.json that does not parse starts a new session, and the coach still answers", async () => {
+  const claude = fakeClaude([answer("fresh")]);
+  const { turn, dir } = await newCoach(claude);
+  await writeFile(join(dir, "sessions.json"), '{"2026-12-09": "ab');
+  expect((await turn("hi")).result).toEqual({ ok: true, text: "fresh" });
+  expect(claude.calls[0]).toMatchObject({ session: "new" });
+});

@@ -26,6 +26,7 @@ test("a valid config gives each project with its repo, in file order", async () 
       { name: "alpha", repo: { kind: "problem", note: "not a git clone" } },
       { name: "gone", repo: { kind: "problem", note: "path not found" } },
     ],
+    model: "sonnet",
   } as never);
 });
 

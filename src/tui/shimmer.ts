@@ -5,7 +5,8 @@
 //   frame 2:  >[  ]...
 //
 // useShimmer(key, length) runs one sweep each time `key` changes to a new
-// non-null value, then stops: no timer runs while nothing moves.
+// non-null value, then stops: no timer runs while nothing moves. With `loop`,
+// the sweeps go on until `key` is null.
 
 import type { ColorInput } from "@opentui/core";
 import { useAnimationTick } from "@opentui/react";
@@ -19,13 +20,17 @@ const BAND = 3;
 const FRAMES_PER_SECOND = 28;
 
 /** The center of the band, in cells, while a sweep runs; null when still. */
-export function useShimmer(key: string | null, length: number): number | null {
+export function useShimmer(key: string | null, length: number, { loop = false } = {}): number | null {
   const [center, setCenter] = useState<number | null>(null);
   // A new key starts a new sweep.
   useEffect(() => setCenter(key === null ? null : -BAND), [key]);
   // The renderer's own animation clock moves the band, and stops when it is still.
   useAnimationTick(center === null ? undefined : FRAMES_PER_SECOND, () => {
-    setCenter((at) => (at === null || at >= length + BAND ? null : at + 1));
+    setCenter((at) => {
+      if (at === null) return null;
+      if (at < length + BAND) return at + 1;
+      return loop ? -BAND : null;
+    });
   });
   return center;
 }
