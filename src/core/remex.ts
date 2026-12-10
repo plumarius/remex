@@ -24,7 +24,7 @@ import {
   type Work,
 } from "./pomodoro.ts";
 import type { PomodoroStore } from "./pomodoroStore.ts";
-import { type CurrentProjectStore, startingProject } from "./currentProject.ts";
+import { type CurrentProjectStore, otherProjectNamedFirst, startingProject } from "./currentProject.ts";
 import { type InputHistoryStore, remember } from "./inputHistory.ts";
 import { notificationFor, type SendNotification } from "./notify.ts";
 import { type ProjectView, settingsOf, type Startup } from "./projects.ts";
@@ -590,7 +590,7 @@ export class Remex {
     if (this.#refuseWhileWorking()) return;
     const project = this.#state.current;
     if (project === null) {
-      this.#add({ kind: "error", text: "cannot start a pomodoro: no project is configured" });
+      this.#add({ kind: "error", text: "cannot start a pomodoro: the config has no projects" });
       return;
     }
     const now = this.#host.clock.now();
@@ -599,10 +599,9 @@ export class Remex {
     const timer = startWork({ project, intention, earlier, now, lengths: this.#pomodoro });
     this.#set({ timer, now });
     this.#add({ kind: "note", text: startLine(timer) });
-    // The old form, "/pomodoro honk login", now reads "honk login" as the intention.
-    const [first] = intention.split(/\s/);
-    if (first !== project && this.#state.projects.some((p) => p.name === first)) {
-      this.#add({ kind: "note", text: `this pomodoro is on ${project}: to work on ${first}, '/stop', then '/project ${first}'` });
+    const other = otherProjectNamedFirst(intention, this.#state.projects, project);
+    if (other !== null) {
+      this.#add({ kind: "note", text: `this pomodoro is on ${project}: to work on ${other}, '/stop', then '/project ${other}'` });
     }
     this.#saveTimer(timer, now);
   }

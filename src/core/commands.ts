@@ -136,9 +136,9 @@ export interface Completion {
  * after a "/" at the start, or the value of an argument that has a source.
  * Each one carries the whole new line. `cursor` is a UTF-16 index.
  *
- *   completions("/pom", 4, sources)          -> [{ line: "/pomodoro ", cursor: 10, label: "/pomodoro", ... }]
+ *   completions("/pom", 4, sources)         -> [{ line: "/pomodoro ", cursor: 10, label: "/pomodoro", ... }]
  *   completions("/project ho", 11, sources) -> [{ line: "/project honk ", label: "honk" }, { ... "hotline" }]
- *   completions("hello", 5, sources)         -> []
+ *   completions("hello", 5, sources)        -> []
  */
 export function completions(line: string, cursor: number, sources: CompletionSources): Completion[] {
   const { before, word, after } = wordAt(line, cursor);
@@ -174,7 +174,7 @@ export function completions(line: string, cursor: number, sources: CompletionSou
  * goes on to the next space, as in zsh:
  *
  *   wordAt("/project ho fix", 11) -> { before: "/project ", word: "ho", after: " fix" }
- *   wordAt("/pomodoro ", 10)       -> { before: "/pomodoro ", word: "", after: "" }
+ *   wordAt("/pomodoro ", 10)      -> { before: "/pomodoro ", word: "", after: "" }
  */
 function wordAt(line: string, cursor: number): { before: string; word: string; after: string } {
   const start = cursor - (/\S*$/.exec(line.slice(0, cursor))?.[0].length ?? 0);

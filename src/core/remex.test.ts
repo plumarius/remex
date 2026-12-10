@@ -738,7 +738,7 @@ test("with no projects, /pomodoro says why it cannot start", async () => {
   const host = testHost();
   const remex = await Remex.start(host, { kind: "ok", settings: DEFAULT_SETTINGS, projects: [] });
   remex.submit("/pomodoro tests");
-  expect(timerLines(remex)).toEqual(["cannot start a pomodoro: no project is configured"]);
+  expect(timerLines(remex)).toEqual(["cannot start a pomodoro: the config has no projects"]);
 });
 
 test("an intention that starts with another project's name gets a note on how to switch", async () => {
