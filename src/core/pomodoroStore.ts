@@ -24,9 +24,12 @@ export class PomodoroStore {
     this.#dir = join(dir, "pomodoros");
   }
 
-  /** The pomodoros of `day`, oldest first. */
+  /**
+   * The pomodoros of `day`, oldest first. A line of another shape, such as
+   * from a hand edit, is skipped, as a line that does not parse is.
+   */
   async entries(day: Day): Promise<PomodoroEntry[]> {
-    return (await readLines(this.#dayFile(day))) as PomodoroEntry[];
+    return (await readLines(this.#dayFile(day))).filter(isEntry);
   }
 
   /** The days with pomodoros, oldest first. */
@@ -74,6 +77,17 @@ export class PomodoroStore {
   #runningFile(): string {
     return join(this.#dir, "running.json");
   }
+}
+
+function isEntry(value: unknown): value is PomodoroEntry {
+  const entry = value as PomodoroEntry | null;
+  return (
+    typeof entry?.project === "string" &&
+    typeof entry.intention === "string" &&
+    typeof entry.start === "string" &&
+    Number.isFinite(entry.minutes) &&
+    typeof entry.cut === "boolean"
+  );
 }
 
 function isSavedRunning(value: unknown): value is SavedRunning {

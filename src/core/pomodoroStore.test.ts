@@ -76,6 +76,14 @@ test("a running.json of another shape reads as no timer", async () => {
   expect(await s.running()).toBeNull();
 });
 
+test("a line of another shape in a day's record is skipped, as a broken line is", async () => {
+  const { dir, store: s } = await store();
+  const good = entry(new Date(2026, 11, 9, 10, 0));
+  const lines = [JSON.stringify(good), "null", "{}", JSON.stringify({ ...good, minutes: "25" }), "{half"];
+  await Bun.write(join(dir, "pomodoros", "2026-12-09.jsonl"), `${lines.join("\n")}\n`);
+  expect(await s.entries("2026-12-09" as Day)).toEqual([good]);
+});
+
 test("the days with pomodoros, oldest first, and none before the first", async () => {
   const { store: s } = await store();
   expect(await s.days()).toEqual([]);

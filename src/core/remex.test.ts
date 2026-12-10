@@ -341,7 +341,9 @@ test("a pomodoro record that cannot be read says so to the coach, and the next l
   remex.submit("hi");
   await settle();
   expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | pomodoros: could not read" });
-  // Once per line: the greeting before it has nothing to send, and reads nothing.
+  remex.submit("still broken");
+  await settle();
+  // Shown once until a read works again.
   expect(timerLines(remex).filter((line) => line.startsWith("cannot read the pomodoros"))).toEqual([
     "cannot read the pomodoros of the last days: EACCES",
   ]);
@@ -350,6 +352,27 @@ test("a pomodoro record that cannot be read says so to the coach, and the next l
   remex.submit("hi again");
   await settle();
   expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 25m | last pomodoro: yesterday" });
+});
+
+test("on a new day, a record that cannot be read shows one error for the opening and the line", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 9, 9, 0));
+  host.pomodoros.days = async () => {
+    throw new Error("EACCES");
+  };
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.map((m) => m.kind)).toEqual(["opening", "you"]);
+  expect(timerLines(remex).filter((line) => line.startsWith("cannot read the pomodoros"))).toHaveLength(1);
+});
+
+test("a line typed right after 4:00, before the next tick, gets the focus of the new day", async () => {
+  const { host, remex } = await startAt(new Date(2026, 11, 10, 3, 59), OPEN);
+  host.statuses["2026-12-10"] = "open";
+  host.pomodoroEntries = [honkPomodoro(new Date(2026, 11, 9, 10, 0), 25)];
+  host.now = new Date(2026, 11, 10, 4, 0, 1);
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: expect.stringContaining("last pomodoro: yesterday") });
 });
 
 test("a pomodoro older than 90 days is not looked at", async () => {
