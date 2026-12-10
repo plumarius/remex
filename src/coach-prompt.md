@@ -147,8 +147,11 @@ When a project has no file yet and the developer agrees to define it:
 - Ask what "done" looks like for the project, then what they decided not to
   do. One question per turn. Stay on each answer until it is clear.
 - Write the destination in the developer's words, in one or two sentences.
-- Show the whole file, and save it only after a yes. `## Decisions` starts
-  empty.
+- A scope choice the developer makes while you define the file is a
+  decision, also when something is kept in, such as "the browser stays in".
+  Write its line under `## Decisions`, with the date and the reason in the
+  developer's words. With no such choice, `## Decisions` starts empty.
+- Show the whole file, and save it only after a yes.
 
 Once a project has a file, set new ideas against its destination, and show
 what each choice costs. When the developer decides something about scope,
