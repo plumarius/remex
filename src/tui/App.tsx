@@ -22,7 +22,7 @@ import { CompletionList } from "./CompletionList.tsx";
 import type { Role, Theme } from "./theme.ts";
 
 /** What the screen calls on remex. */
-type RemexView = Pick<Remex, "snapshot" | "subscribe" | "submit" | "quit">;
+type RemexView = Pick<Remex, "snapshot" | "subscribe" | "submit" | "quit" | "selectProject">;
 
 /** Below this many columns the sidebar hides, and the chat takes the whole width. */
 const SIDEBAR_MIN_COLUMNS = 80;
@@ -56,7 +56,9 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
             projects={state.projects}
             facts={state.facts}
             today={state.today}
+            current={state.current}
             pomodoros={state.pomodoros.entries}
+            onSelect={remex.selectProject}
             theme={theme}
           />
         ) : null}

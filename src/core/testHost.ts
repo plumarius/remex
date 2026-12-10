@@ -29,6 +29,7 @@ export function testHost(
   dayWorkCalls: { repo: string; milestone: number | null; from: Date; to: Date }[];
   fileTexts: Record<string, string>;
   savedHistory: readonly string[];
+  savedCurrent: string | null;
 } {
   const host = {
     now: TEST_NOW,
@@ -94,6 +95,14 @@ export function testHost(
     },
     /** What input-history.json holds. */
     savedHistory: [] as readonly string[],
+    /** What current-project.json holds. */
+    savedCurrent: null as string | null,
+    current: {
+      read: async () => host.savedCurrent,
+      save: async (project: string) => {
+        host.savedCurrent = project;
+      },
+    },
     history: {
       read: async () => [...host.savedHistory],
       save: async (history: readonly string[]) => {

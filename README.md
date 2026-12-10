@@ -22,12 +22,18 @@ before, also after a restart. A line that starts with `/` is a command:
 | Command | What it does |
 |---|---|
 | `/pomodoro honk server login` | Starts 25 minutes of work on the project `honk`, with the intention "server login". A 5 minute break follows by itself. |
+| `/project remex` | Makes `remex` the current project: the one you work on now. A click on a project in the sidebar does the same. |
 | `/stop` | Ends the pomodoro early, and its minutes still count. During a break, ends the break. |
 | `/close` | Ends the day: the coach sets the day's numbers next to the plan, asks how you saw it and where to restart, and saves the record in `days/`. |
 | `/quit` | Leaves remex, like Ctrl+C. |
 
+There is always a current project. The sidebar marks it with `>`, the coach
+hears it with each message, and remex keeps it across restarts. A pomodoro
+makes its project the current one, and while one runs, the current project
+cannot change.
+
 Tab completes the word at the cursor: a command name, or the project of
-`/pomodoro`. With one match it goes in at once. With several, the best one goes
+`/pomodoro` and `/project`. With one match it goes in at once. With several, the best one goes
 in and a list shows them all: Tab, Shift+Tab, Up and Down put the next or
 previous match in, typing goes on from the match, Enter closes the list and
 keeps the match, and Esc puts back what you typed. `/po` finds `/pomodoro`,

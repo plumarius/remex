@@ -36,15 +36,16 @@ export interface LeftOpen {
   dayFacts: string;
 }
 
-/** The first project, and whether its destination file exists yet. */
+/** The current project, and whether its destination file exists yet. */
 export interface Destination {
   project: ProjectName;
   exists: boolean;
 }
 
 /**
- * One line per project, in the order of the config:
+ * The current project, then one line per project, in the order of the config:
  *
+ *   current project: honk
  *   honk | milestone "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
  *   other | no milestone | last commit: 14 days ago | no pomodoro in 90 days
  *
@@ -55,22 +56,23 @@ export function factsBlock({
   facts,
   focus,
   today,
+  current,
 }: {
   projects: readonly ProjectView[];
   facts: ReadonlyMap<ProjectName, FactsState>;
   focus: ReadonlyMap<ProjectName, RecentFocus> | null;
   today: Day;
+  current: ProjectName | null;
 }): string {
   if (projects.length === 0) return "No projects in the config.";
-  return projects
-    .map((project) =>
-      [
-        project.name,
-        ...projectFacts(project, facts.get(project.name), today),
-        ...focusFacts(focus, project.name, today),
-      ].join(" | "),
-    )
-    .join("\n");
+  const lines = projects.map((project) =>
+    [
+      project.name,
+      ...projectFacts(project, facts.get(project.name), today),
+      ...focusFacts(focus, project.name, today),
+    ].join(" | "),
+  );
+  return [...(current === null ? [] : [`current project: ${current}`]), ...lines].join("\n");
 }
 
 /** "7 days: 3h 10m | last pomodoro: yesterday", from the pomodoro record. */
@@ -121,7 +123,7 @@ export function promptFor(message: Message): string {
         facts,
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
-        "Then say 2 to 4 sentences: one concrete fact about the first project, one line for each other project, and one question: what does the developer want done by the end of today?",
+        "Then say 2 to 4 sentences: one concrete fact about the current project, one line for each other project, and one question: what does the developer want done by the end of today?",
         "When a project's facts could not be read, say so in plain words, with no numbers for it.",
         ...(message.lastDay === null
           ? []

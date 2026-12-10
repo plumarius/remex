@@ -8,6 +8,8 @@ export type Command =
   | { name: "quit" }
   /** `project` is checked against the config later: the parser does not know it. */
   | { name: "pomodoro"; project: string; intention: string }
+  /** `project` is checked against the config later, as for pomodoro. */
+  | { name: "project"; project: string }
   | { name: "stop" }
   | { name: "close" };
 
@@ -45,6 +47,11 @@ const COMMANDS: Record<string, CommandSpec> = {
     summary: "Start a focus block on a project",
     args: [{ syntax: "<project>", values: "projects" }, { syntax: "<intention>" }],
     parse: ([project = "", intention = ""]) => ({ name: "pomodoro", project, intention }),
+  },
+  project: {
+    summary: "Select the project you work on",
+    args: [{ syntax: "<project>", values: "projects" }],
+    parse: ([project = ""]) => ({ name: "project", project }),
   },
   stop: { summary: "Stop the pomodoro or the break", args: [], parse: () => ({ name: "stop" }) },
   close: { summary: "Close the day with a summary", args: [], parse: () => ({ name: "close" }) },

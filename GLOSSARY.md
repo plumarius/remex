@@ -23,6 +23,13 @@ changed in git. One stopped early with `/stop` is a cut pomodoro, and its
 real minutes still count.
 _Avoid_: session, focus block, sprint
 
+**Current project**:
+The project the developer works on now. There is always one when the config
+has projects. It is chosen with a click in the sidebar or `/project`, and a
+pomodoro makes its project the current one. It is kept in
+`REMEX_DIR/current-project.json`.
+_Avoid_: active project, selected project, focus
+
 **Focused time**:
 The minutes of a day's pomodoros, finished and cut, added up per project.
 The pomodoro record in `REMEX_DIR/pomodoros/` is its one owner.
