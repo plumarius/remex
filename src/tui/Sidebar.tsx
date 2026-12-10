@@ -1,0 +1,121 @@
+// The sidebar: each project, and where it stands on GitHub.
+//
+//   honk
+//     Hosted honk
+//     due in 30 days
+//     11 of 45 issues closed
+//     ━━━━━━──────────────────
+//     last change: today
+
+import { memo } from "react";
+import { ageLine, dueLine, type FactsState, isLate, issueCount, type Milestone, progressLine } from "../core/facts.ts";
+import type { ProjectView } from "../core/projects.ts";
+import type { RemexState } from "../core/remex.ts";
+import { clockTime, type Day } from "../shared/day.ts";
+import type { Role, Theme } from "./theme.ts";
+
+const WIDTH = 30;
+/** The room inside the border, the padding, the indent of a fact, and a scrollbar. */
+const BAR_WIDTH = WIDTH - 7;
+
+type SidebarProps = Pick<RemexState, "projects" | "facts" | "today"> & { theme: Theme };
+
+/** Memoized: a new chat line does not draw the sidebar again. */
+export const Sidebar = memo(function Sidebar({ projects, facts, today, theme }: SidebarProps) {
+  const c = theme.colors;
+  return (
+    <box
+      title=" projects "
+      titleColor={c.muted}
+      border
+      borderStyle="rounded"
+      borderColor={c.border}
+      backgroundColor={c.panel}
+      width={WIDTH}
+      paddingX={1}
+    >
+      {projects.length === 0 ? <text fg={c.muted}>no projects yet</text> : null}
+      {/* A list longer than the screen scrolls, so no project box shrinks to fit. */}
+      <scrollbox flexGrow={1}>
+        {projects.map((project) => (
+          <box key={project.name} marginBottom={1}>
+            <text fg={c.text}>
+              <strong>{project.name}</strong>
+            </text>
+            <ProjectFacts project={project} facts={facts.get(project.name)} today={today} theme={theme} />
+          </box>
+        ))}
+      </scrollbox>
+    </box>
+  );
+});
+
+/** One fact, indented under the project name. A long one wraps, and stays indented. */
+function Fact({ text, color, theme }: { text: string; color: Role; theme: Theme }) {
+  return (
+    <box paddingLeft={2}>
+      <text fg={theme.colors[color]} wrapMode="word">
+        {text}
+      </text>
+    </box>
+  );
+}
+
+function ProjectFacts({
+  project,
+  facts,
+  today,
+  theme,
+}: {
+  project: ProjectView;
+  facts: FactsState | undefined;
+  today: Day;
+  theme: Theme;
+}) {
+  if (project.repo.kind === "problem") return <Fact text={project.repo.note} color="warn" theme={theme} />;
+  if (facts === undefined || facts.kind === "reading") return <Fact text="reading GitHub..." color="muted" theme={theme} />;
+  if (facts.kind === "failed") return <Problem heading="cannot read GitHub:" error={facts.error} theme={theme} />;
+
+  const { milestone, lastChange } = facts.facts;
+  const late = milestone !== null && isLate(milestone.due, today);
+  return (
+    <>
+      {milestone ? (
+        <>
+          <Fact text={milestone.title} color="text" theme={theme} />
+          <Fact text={dueLine(milestone.due, today)} color={late ? "warn" : "muted"} theme={theme} />
+          <Fact text={progressLine(milestone)} color="muted" theme={theme} />
+          <ProgressBar milestone={milestone} theme={theme} />
+        </>
+      ) : (
+        <Fact text="no milestone" color="muted" theme={theme} />
+      )}
+      <Fact text={`last change: ${ageLine(lastChange, today)}`} color="muted" theme={theme} />
+      {facts.stale !== null ? (
+        <Problem heading={`stale since ${clockTime(facts.readAt)}:`} error={facts.stale} theme={theme} />
+      ) : null}
+    </>
+  );
+}
+
+/** A heading and an error under it, both in the warning color. */
+function Problem({ heading, error, theme }: { heading: string; error: string; theme: Theme }) {
+  return (
+    <>
+      <Fact text={heading} color="warn" theme={theme} />
+      <Fact text={error} color="warn" theme={theme} />
+    </>
+  );
+}
+
+/** The closed part of the milestone as a bar. The line above says the same in words. */
+function ProgressBar({ milestone, theme }: { milestone: Milestone; theme: Theme }) {
+  const total = issueCount(milestone);
+  const filled = total === 0 ? 0 : Math.round((milestone.closed / total) * BAR_WIDTH);
+  return (
+    <text paddingLeft={2}>
+      <span fg={theme.colors.good}>{"━".repeat(filled)}</span>
+      <span fg={theme.colors.border}>{"─".repeat(BAR_WIDTH - filled)}</span>
+    </text>
+  );
+}
