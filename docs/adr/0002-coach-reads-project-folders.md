@@ -62,6 +62,9 @@ claude -p ... --restricted \
 - remex tells the coach the folders of each project in its prompt, so it
   knows where to look. A project `path` that does not exist is left out of
   `--add-dir`.
+- A folder that holds `REMEX_DIR`, such as a project at `~` with the
+  default `~/.remex`, is left out too: its `Edit(...)` deny would also block
+  the coach's own writes.
 
 The coach reads when the conversation needs it, and at the opening of the day
 when the milestone depends on something in the files. Otherwise it reads
@@ -71,9 +74,8 @@ Tested by hand with Claude Code 2.1.341: reads in two added folders, Write
 and Edit denied there by the `Edit(...)` rule, edits in `REMEX_DIR` with no
 prompt, and the secret denies (`.env`, `.pem`, `*.key`, `id_rsa`) for Read,
 Glob and Grep. Glob listed `.git/` and gitignored files, with the variable
-set or not. Not yet tested, so the change tests it: that the `.git` and
-`node_modules` denies hide those folders from Glob, as the secret denies do.
-If they do not, the prompt rule stays and this ADR says so.
+set or not. The `.git` and `node_modules` denies hide those folders from
+Glob, as the secret denies do; other gitignored files still show.
 
 ## Options considered
 
