@@ -1,7 +1,7 @@
 // A Host for tests: a fixed clock, GitHub facts from a table, and a coach that
 // says back what it got.
 
-import type { Attention, Read } from "./attention.ts";
+import type { Attention, GitHubAttention, LocalWork, Read } from "./attention.ts";
 import type { TranscriptEntry } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import type { DayStatus } from "./files.ts";
@@ -15,11 +15,14 @@ import { type Day, dayOf } from "../shared/day.ts";
 /** 2026-12-09 at 10:40 local time, a Wednesday. */
 export const TEST_NOW = new Date(2026, 11, 9, 10, 40);
 
-/** Nothing needs attention: a green main and no open pull requests. Tests spread it and change one part. */
-export const QUIET: Attention = {
-  ci: { ok: true, value: { branch: "main", failed: [] } },
-  pulls: { ok: true, value: { mine: [], others: 0, unread: 0 } },
-};
+/** Nothing needs attention: a green main, no open pull requests, and all work pushed. Tests spread it and change one part. */
+export const QUIET = {
+  github: {
+    ci: { ok: true, value: { branch: "main", failed: [] } },
+    pulls: { ok: true, value: { mine: [], others: 0, unread: 0 } },
+  },
+  local: { ok: true, value: [] },
+} satisfies Attention;
 
 export function testHost(
   facts: Record<string, FactsResult> = {},
@@ -32,7 +35,8 @@ export function testHost(
   pomodoroEntries: PomodoroEntry[];
   running: Running | null;
   notifications: { title: string; body: string }[];
-  attention: Record<string, Attention>;
+  attention: Record<string, GitHubAttention>;
+  local: Record<string, Read<LocalWork>>;
   issues: Record<string, Read<MilestoneIssues>>;
   issueCalls: { repo: string; milestone: number }[];
   dayWork: Record<string, DayWorkResult>;
@@ -65,9 +69,12 @@ export function testHost(
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
     /** What readMainCi and readPulls answer, by repo. A repo not in it has nothing that needs attention. */
-    attention: {} as Record<string, Attention>,
-    readMainCi: async (repo: string) => (host.attention[repo] ?? QUIET).ci,
-    readPulls: async (repo: string) => (host.attention[repo] ?? QUIET).pulls,
+    attention: {} as Record<string, GitHubAttention>,
+    readMainCi: async (repo: string) => (host.attention[repo] ?? QUIET.github).ci,
+    readPulls: async (repo: string) => (host.attention[repo] ?? QUIET.github).pulls,
+    /** What readLocalWork answers, by the clone's path. A clone not in it has all its work pushed. */
+    local: {} as Record<string, Read<LocalWork>>,
+    readLocalWork: async (clone: string) => host.local[clone] ?? QUIET.local,
     /** What readMilestoneIssues answers, by repo, and each call it got. */
     issues: {} as Record<string, Read<MilestoneIssues>>,
     issueCalls: [] as { repo: string; milestone: number }[],

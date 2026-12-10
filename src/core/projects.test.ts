@@ -23,7 +23,7 @@ test("a valid config gives each project with its repo, in file order", async () 
   expect(await loadProjects(dir, "/home/ada")).toEqual({
     kind: "ok",
     projects: [
-      { name: "zeta", repo: { kind: "github", repo: "me/zeta" } },
+      { name: "zeta", repo: { kind: "github", path: join(dir, "zeta"), repo: "me/zeta" } },
       { name: "alpha", repo: { kind: "problem", note: "not a git clone" } },
       { name: "gone", repo: { kind: "problem", note: "path not found" } },
     ],

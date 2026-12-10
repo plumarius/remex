@@ -15,6 +15,7 @@ import { ageLine, dueLine, type FactsState, isLate, issueCount, type Milestone, 
 import { durationLine, focusedMinutes, type PomodoroEntry } from "../core/pomodoro.ts";
 import type { ProjectName } from "../core/config.ts";
 import type { ProjectView } from "../core/projects.ts";
+import { repoNote } from "../core/repo.ts";
 import type { RemexState } from "../core/remex.ts";
 import { clockTime, type Day } from "../shared/day.ts";
 import type { Role, Theme } from "./theme.ts";
@@ -98,7 +99,7 @@ function ProjectFacts({
   today: Day;
   theme: Theme;
 }) {
-  if (project.repo.kind === "problem") return <Fact text={project.repo.note} color="warn" theme={theme} />;
+  if (project.repo.kind !== "github") return <Fact text={repoNote(project.repo)} color="warn" theme={theme} />;
   if (facts === undefined || facts.kind === "reading") return <Fact text="reading GitHub..." color="muted" theme={theme} />;
   if (facts.kind === "failed") return <Problem heading="cannot read GitHub:" error={facts.error} theme={theme} />;
 

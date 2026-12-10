@@ -9,7 +9,7 @@ import type { RepoSlug } from "./repo.ts";
 const DAY = "2026-12-09" as Day;
 const IDLE = { kind: "idle" } as const;
 const name = (text: string) => text as ProjectName;
-const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", repo: `me/${text}` as RepoSlug } });
+const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", path: `/code/${text}`, repo: `me/${text}` as RepoSlug } });
 const entry = (project: string, minutes: number, cut = false): PomodoroEntry => ({
   project: name(project),
   intention: "x",
@@ -69,7 +69,7 @@ test("a day with nothing in it says so", () => {
 test("a failed read, a project without GitHub, and a milestone not known say so, with no numbers", () => {
   const block = closeFactsBlock({
     day: DAY,
-    projects: [github("failed"), { name: name("local"), repo: { kind: "problem", note: "no GitHub origin" } }, github("waiting")],
+    projects: [github("failed"), { name: name("local"), repo: { kind: "local", path: "/code/local" } }, github("waiting")],
     entries: [entry("local", 25)],
     github: new Map<ProjectName, ProjectDay>([
       [name("failed"), { kind: "read", milestone: { title: "M" }, work: { ok: false, error: "HTTP 502" } }],
