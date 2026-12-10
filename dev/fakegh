@@ -26,6 +26,8 @@
 //   later reads of the repo's milestones list them too.
 
 const [command, path = ""] = process.argv.slice(2);
+const flag = process.argv.indexOf("--method");
+const method = flag === -1 ? "GET" : (process.argv[flag + 1] ?? "");
 
 if (process.env.FAKEGH_FAIL) fail("error connecting to api.github.com");
 if (command !== "api") fail(`fakegh: unknown command '${command}'`);
@@ -103,6 +105,9 @@ if (path === "graphql") {
 const route = /^repos\/([\w.-]+\/[\w.-]+)(?:\/(milestones|commits|issues|actions\/workflows(?:\/(\d+)\/runs)?)\b|$)/.exec(path);
 if (!route) fail(`fakegh: no answer for 'gh api ${path}'`);
 const [, repo, what = "repo", workflow] = route;
+// The one write remex makes. Any other write fails, so a new one cannot pass a check unseen.
+const creating = method === "POST" && what === "milestones" && workflow === undefined;
+if (method !== "GET" && !creating) fail(`fakegh: no answer for 'gh api ${path} --method ${method}'`);
 const big = repo === "remex-demo/big";
 
 if (what === "repo") answer({ default_branch: "main" });
@@ -139,13 +144,11 @@ if (what === "milestones") {
   const state = process.env.FAKEGH_STATE;
   const saved: Record<string, typeof fixed> = state && (await Bun.file(state).exists()) ? await Bun.file(state).json() : {};
   const milestones = [...fixed, ...(saved[repo] ?? [])];
-  if (process.argv.includes("--method")) {
+  if (creating) {
     // A new milestone (github.ts, createMilestone): -f title=..., -f description=..., -f due_on=...
-    if (!process.argv.includes("POST")) fail(`fakegh: no answer for 'gh api ${path}' with that method`);
     const fields = new Map(process.argv.flatMap((arg, i) => (process.argv[i - 1] === "-f" ? [arg.split(/=(.*)/s).slice(0, 2) as [string, string]] : [])));
     const title = fields.get("title") ?? "";
-    if (title === "") fail("gh: Validation Failed (HTTP 422)");
-    if (milestones.some((m) => m.title === title)) fail("gh: Validation Failed (HTTP 422)");
+    if (title === "" || milestones.some((m) => m.title === title)) fail("gh: Validation Failed (HTTP 422)");
     const created = {
       number: Math.max(0, ...milestones.map((m) => m.number)) + 1,
       title,

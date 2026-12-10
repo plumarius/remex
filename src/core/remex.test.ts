@@ -1098,7 +1098,6 @@ const proposalOf = (...titles: string[]) => JSON.stringify({ items: titles.map((
 /** The text of each note and error line. */
 const notes = (remex: Remex) => remex.snapshot().lines.filter((line) => line.kind === "note" || line.kind === "error").map((line) => line.text);
 
-const newsOf = (message: Message | undefined) => (message?.kind === "you" || message?.kind === "close" ? message.news : "not a message with news");
 
 /** Lets the work started by a typed line end: the coach turn, and the proposal check after it. */
 const idle = () => Bun.sleep(5);
@@ -1138,10 +1137,10 @@ test("a bad proposal is not shown: the next message tells the coach what is wron
   expect(notes(remex)).toEqual([]);
   remex.submit("did it work?");
   await idle();
-  expect(newsOf(host.messages[1])).toEqual(["The proposal for honk has an error: item 1 has no title."]);
+  expect(host.news[1]).toEqual(["The proposal for honk has an error: item 1 has no title."]);
   remex.submit("and now?");
   await idle();
-  expect(newsOf(host.messages[2])).toEqual([]);
+  expect(host.news[2]).toEqual([]);
 });
 
 test("/create creates what was shown, removes the file, reads the facts again, and the coach hears the numbers", async () => {
@@ -1157,18 +1156,18 @@ test("/create creates what was shown, removes the file, reads the facts again, a
   remex.submit("/create");
   await idle();
   expect(host.created).toEqual([
-    { repo: "me/honk", milestone: { title: "v0.2", description: "", due: "2027-01-31" as Day } },
-    { repo: "me/honk", milestone: { title: "v0.3", description: "", due: "2027-01-31" as Day } },
-  ]);
+    { repo: "me/honk", milestone: { kind: "milestone", title: "v0.2", description: "", due: "2027-01-31" as Day } },
+    { repo: "me/honk", milestone: { kind: "milestone", title: "v0.3", description: "", due: "2027-01-31" as Day } },
+  ] as never);
   expect(host.proposalFiles).toEqual({});
   expect(reads).toBe(1);
   expect(remex.snapshot().facts.get("honk" as ProjectName)).toMatchObject({ kind: "known", facts: { milestone: { title: "v0.2" } } });
-  expect(notes(remex).at(-1)).toBe('Created in me/honk: milestone #101 "v0.2", milestone #102 "v0.3".');
+  expect(notes(remex).at(-1)).toBe('Created in me/honk: milestone #101 "v0.2" and milestone #102 "v0.3".');
   // /create never reaches the coach: only the next typed line does, with the news.
   expect(host.messages.length).toBe(1);
   remex.submit("done");
   await idle();
-  expect(newsOf(host.messages[1])).toEqual(['The developer typed /create: remex created milestone #101 "v0.2", milestone #102 "v0.3" in me/honk.']);
+  expect(host.news[1]).toEqual(['The developer typed /create: remex created milestone #101 "v0.2" and milestone #102 "v0.3" in me/honk.']);
   remex.submit("/create");
   await idle();
   expect(notes(remex).at(-1)).toBe("No proposal for honk.");
@@ -1184,7 +1183,7 @@ test("/create creates nothing when the file changed after remex showed it, and s
   await idle();
   expect(host.created).toEqual([]);
   expect(notes(remex).slice(-2)).toEqual([
-    "The proposal for honk changed since remex showed it, so nothing was created. Here it is now:",
+    "Nothing was created: it changed since remex showed it. Here it is now:",
     "Create in me/honk:\n  milestone  something else, due 2027-01-31\n/create to create it, /drop to drop it",
   ]);
   remex.submit("/create");
@@ -1229,7 +1228,7 @@ test("/drop removes the proposal and the coach hears it; with none, remex says s
   expect(notes(remex).at(-1)).toBe("Dropped the proposal for honk.");
   remex.submit("ok");
   await idle();
-  expect(newsOf(host.messages[1])).toEqual(["The developer typed /drop: remex removed the proposal for honk, and created nothing."]);
+  expect(host.news[1]).toEqual(["The developer typed /drop: remex removed the proposal for honk, and created nothing."]);
 });
 
 test("a proposal shows at start, and again on a switch to its project", async () => {
@@ -1247,5 +1246,64 @@ test("a proposal shows at start, and again on a switch to its project", async ()
     "Create in me/remex:\n  milestone  v1, due 2027-01-31\n/create to create it, /drop to drop it",
     "current project: honk",
     "Create in me/honk:\n  milestone  v0.2, due 2027-01-31\n/create to create it, /drop to drop it",
+  ]);
+});
+
+test("/create before remex showed a proposal creates nothing, and shows it", async () => {
+  const { host, remex } = await startTwo();
+  host.proposalFiles.honk = proposalOf("v0.2");
+  remex.submit("/create");
+  await idle();
+  expect(host.created).toEqual([]);
+  expect(notes(remex)).toEqual([
+    "Nothing was created: remex had not shown it yet. Here it is now:",
+    "Create in me/honk:\n  milestone  v0.2, due 2027-01-31\n/create to create it, /drop to drop it",
+  ]);
+});
+
+test("a proposal the coach writes while /create runs stays, and shows at the end of its turn", async () => {
+  const { host, remex, writes } = await startWithCoachWriting();
+  writes.file = proposalOf("v0.2");
+  remex.submit("plan it");
+  await idle();
+  // GitHub answers once the coach wrote the next proposal.
+  const create = host.createMilestone;
+  host.createMilestone = async (repo, milestone) => {
+    host.proposalFiles.honk = proposalOf("v0.3");
+    return create(repo, milestone);
+  };
+  remex.submit("/create");
+  await idle();
+  expect(host.created.map((c) => c.milestone.title)).toEqual(["v0.2"]);
+  expect(host.proposalFiles.honk).toBe(proposalOf("v0.3"));
+  remex.submit("and v0.3?");
+  await idle();
+  expect(notes(remex).at(-1)).toBe("Create in me/honk:\n  milestone  v0.3, due 2027-01-31\n/create to create it, /drop to drop it");
+});
+
+test("news reaches the very next message: a /create typed before a line waits for GitHub", async () => {
+  const { host, remex, writes } = await startWithCoachWriting();
+  writes.file = proposalOf("v0.2");
+  remex.submit("plan it");
+  await idle();
+  remex.submit("/create");
+  remex.submit("done");
+  await idle();
+  expect(host.news[1]).toEqual(['The developer typed /create: remex created milestone #101 "v0.2" in me/honk.']);
+});
+
+test("the end of a turn reads the proposal of the project the turn was about, after a switch during it", async () => {
+  const { host, remex } = await startTwo();
+  const turn = host.coach.turn;
+  host.coach.turn = async (input) => {
+    remex.selectProject("remex");
+    host.proposalFiles.honk = proposalOf("v0.2");
+    return turn(input);
+  };
+  remex.submit("plan it");
+  await idle();
+  expect(notes(remex)).toEqual([
+    "current project: remex",
+    "Create in me/honk:\n  milestone  v0.2, due 2027-01-31\n/project honk, then /create to create it, /drop to drop it",
   ]);
 });

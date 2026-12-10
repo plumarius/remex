@@ -14,7 +14,8 @@ import { join } from "node:path";
 import type { Day } from "../shared/day.ts";
 import type { Read } from "./attention.ts";
 import type { ProjectName } from "./config.ts";
-import { readIfThere, removeFile, writeText } from "./dataFiles.ts";
+import { httpStatus, listed } from "./coachMessages.ts";
+import { jsonText, readIfThere, removeFile, writeText } from "./dataFiles.ts";
 import { proposalFile } from "./files.ts";
 import { type ProjectRepo, type RepoSlug, repoNote } from "./repo.ts";
 
@@ -84,10 +85,19 @@ function checkItem(value: unknown, name: string): ProposalItem | string {
   if (unknown !== null) return `${name} has the field '${unknown}', which remex does not know`;
   if (typeof title !== "string" || title.trim() === "") return `${name} has no title`;
   if (/[\r\n]/.test(title)) return `${name} has a title on more than one line`;
+  if (HIDDEN.test(title)) return `${name} has a title with characters that do not show, such as control characters`;
   if (typeof description !== "string") return `${name} has a description that is not text`;
+  if (HIDDEN.test(description.replace(/\r?\n/g, ""))) return `${name} has a description with characters that do not show, such as control characters`;
   if (due !== null && !isDate(due)) return `${name} has the due date ${JSON.stringify(due)}: use a date such as "2027-01-31"`;
   return { kind, title: title.trim(), description: description.trim(), due };
 }
+
+/**
+ * Characters that do not show as themselves, so the developer could confirm
+ * text other than what GitHub gets: control characters, bidi controls such
+ * as U+202E (RIGHT-TO-LEFT OVERRIDE), and zero-width characters.
+ */
+const HIDDEN = /[\p{Cc}\p{Bidi_Control}\u200B-\u200D\u2060\uFEFF]/u;
 
 /** The first key of `data` that is not in `known`, or null. */
 function unknownField(data: object, known: readonly string[]): string | null {
@@ -103,8 +113,7 @@ function isDate(value: unknown): value is Day {
 
 /** The text of a proposal file that holds `proposal`, as remex writes it after a /create that stopped halfway. */
 export function proposalFileText(proposal: Proposal): string {
-  const items = proposal.items.map(({ kind, title, description, due }) => ({ kind, title, description, ...(due === null ? {} : { due }) }));
-  return `${JSON.stringify({ items }, null, 2)}\n`;
+  return jsonText({ items: proposal.items.map(({ kind, title, description, due }) => ({ kind, title, description, ...(due === null ? {} : { due }) })) });
 }
 
 /** The column where an item's title starts, after "  milestone  ". */
@@ -156,7 +165,7 @@ interface Created {
 }
 
 /** How a /create went: every item created, or it stopped at `failed`. */
-export type CreateOutcome =
+type CreateOutcome =
   | { kind: "all"; created: Created[] }
   /** `rest` starts with the item that failed: what the proposal still holds. */
   | { kind: "stopped"; created: Created[]; error: string; rest: [ProposalItem, ...ProposalItem[]] };
@@ -178,11 +187,11 @@ function itemLine(item: ProposalItem, number: number | null = null): string {
 }
 
 function createdLines(created: readonly Created[]): string {
-  return created.map(({ item, number }) => itemLine(item, number)).join(", ");
+  return listed(created.map(({ item, number }) => itemLine(item, number)));
 }
 
 /** A line of the chat about a /create: remex's own note, or an error. */
-export type ScreenLine = { kind: "note" | "error"; text: string };
+type ScreenLine = { kind: "note" | "error"; text: string };
 
 /**
  * What remex says on screen, and what the coach hears with the next message,
@@ -203,7 +212,7 @@ export function createdNews(repo: RepoSlug, outcome: CreateOutcome): { screen: S
       return { screen: createdNote, coach: `The developer typed /create: remex created ${made} in ${repo}.` };
     case "stopped": {
       const failed = itemLine(outcome.rest[0]);
-      const status = /HTTP \d{3}/.exec(outcome.error)?.[0];
+      const status = httpStatus(outcome.error);
       const one = outcome.rest.length === 1;
       return {
         screen: [
@@ -216,7 +225,7 @@ export function createdNews(repo: RepoSlug, outcome: CreateOutcome): { screen: S
         ],
         coach: [
           `The developer typed /create: remex ${made === null ? "created nothing" : `created ${made}`} in ${repo},`,
-          `and could not create ${failed}${status === undefined ? "" : ` (${status})`}.`,
+          `and could not create ${failed}${status === null ? "" : ` (${status})`}.`,
           `The proposal file now holds only what was not created.`,
         ].join(" "),
       };
@@ -240,8 +249,11 @@ export class ProposalStore {
     return readIfThere(this.#file(project));
   }
 
-  async write(project: ProjectName, text: string): Promise<void> {
+  /** Writes `proposal` as `project`'s proposal file, and gives the text it wrote. */
+  async write(project: ProjectName, proposal: Proposal): Promise<string> {
+    const text = proposalFileText(proposal);
     await writeText(this.#file(project), text);
+    return text;
   }
 
   async remove(project: ProjectName): Promise<void> {

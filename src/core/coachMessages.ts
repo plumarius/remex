@@ -19,18 +19,9 @@ export type Message =
    * issuesList when it differs from the list the coach got last, such as
    * after a switch to another project; otherwise null. `newProject` is the
    * current project when the coach has not heard about it yet today, such as
-   * after a switch; otherwise null. `news` is what remex has to tell the
-   * coach since its last message, such as a /create (see newsPart).
+   * after a switch; otherwise null.
    */
-  | {
-      kind: "you";
-      text: string;
-      at: Date;
-      facts: string;
-      issues: string | null;
-      newProject: ProjectName | null;
-      news: readonly string[];
-    }
+  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null; newProject: ProjectName | null }
   /**
    * The first start of remex on a day: the coach speaks first. `lastDay` is
    * the newest day file before it, such as "days/2026-12-08.md". `issues` is
@@ -49,10 +40,9 @@ export type Message =
   | { kind: "welcome back"; at: Date; facts: string }
   /**
    * /close: the facts of `day`, from closeFactsBlock. `closed` says that its
-   * day file already holds the record, from an earlier /close. `news` is as
-   * for "you".
+   * day file already holds the record, from an earlier /close.
    */
-  | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean; news: readonly string[] };
+  | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean };
 
 /** The most recent day remex was used on, when it was never closed: the opening offers to close it. */
 export interface LeftOpen {
@@ -175,8 +165,16 @@ function ciLine(ci: Read<MainCi>, today: Day): string | null {
  * gh's whole message can hold text from GitHub's answer: only the status goes to the coach.
  */
 function couldNotRead(what: string, error: string): string {
-  const status = /HTTP \d{3}/.exec(error)?.[0];
-  return status === undefined ? `${what}: could not read` : `${what}: could not read (${status})`;
+  const status = httpStatus(error);
+  return status === null ? `${what}: could not read` : `${what}: could not read (${status})`;
+}
+
+/**
+ * The HTTP status in gh's error, such as "HTTP 502", or null. gh's whole
+ * message can hold text from GitHub's answer: only the status goes to the coach.
+ */
+export function httpStatus(error: string): string | null {
+  return /HTTP \d{3}/.exec(error)?.[0] ?? null;
 }
 
 /**
@@ -246,17 +244,19 @@ export function speaksFirst(message: Message): boolean {
   }
 }
 
-/** The prompt for `message`. */
-export function promptFor(message: Message): string {
+/**
+ * The prompt for `message`. `news` is what remex has to tell the coach since
+ * its last message, such as a /create: it goes right after the facts.
+ */
+export function promptFor(message: Message, news: readonly string[]): string {
   const time = `[${clockTime(message.at)}]`;
-  const facts = `Facts from remex:\n${message.facts}`;
+  const facts = [`Facts from remex:\n${message.facts}`, ...newsPart(news)].join("\n\n");
   switch (message.kind) {
     case "you":
       return [
         facts,
         ...issuesPart(message.issues),
         ...newProjectPart(message.newProject),
-        ...newsPart(message.news),
         `${time} ${message.text}`,
       ].join("\n\n");
     case "opening": {
@@ -299,7 +299,6 @@ export function promptFor(message: Message): string {
         `${time} The developer typed /close: close the day ${message.day}.`,
         facts,
         `The facts of the day ${message.day}, from remex:\n${message.dayFacts}`,
-        ...newsPart(message.news),
         message.closed
           ? `${file} already holds the record of this day. Show the record as it is, and ask whether to redo it. Redo it only after a yes, as your rules describe.`
           : `Close the day as your rules describe. Start with the facts of the day next to the plan, then ask how the developer sees the day. The record goes in ${file}.`,
@@ -352,6 +351,6 @@ function leftOpenLines({ day, summary, dayFacts }: LeftOpen): string[] {
 }
 
 /** "a", "a and b", "a, b and c". */
-function listed(items: readonly string[]): string {
+export function listed(items: readonly string[]): string {
   return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }

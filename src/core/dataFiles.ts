@@ -31,7 +31,12 @@ export async function readJson(file: string): Promise<unknown> {
 
 /** Writes `value` as JSON, with writeText. */
 export async function writeJson(file: string, value: unknown): Promise<void> {
-  await writeText(file, `${JSON.stringify(value, null, 2)}\n`);
+  await writeText(file, jsonText(value));
+}
+
+/** The text of a JSON file of remex's own that holds `value`. */
+export function jsonText(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
 }
 
 /** Writes a new file, then renames it: a quit halfway never leaves half a file. */

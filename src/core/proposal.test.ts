@@ -42,6 +42,12 @@ test("a bad proposal says the first thing wrong, so the coach can fix it", () =>
   expect(errorOf(file([{ kind: "milestone", title: "  " }]))).toBe("item 1 has no title");
   expect(errorOf(file([{ kind: "milestone", title: "a\nb" }]))).toBe("item 1 has a title on more than one line");
   expect(errorOf(file([{ kind: "milestone", title: "a", description: 3 }]))).toBe("item 1 has a description that is not text");
+  expect(errorOf(file([{ kind: "milestone", title: "v0.2\u202Etropxe" }]))).toBe("item 1 has a title with characters that do not show, such as control characters");
+  expect(errorOf(file([{ kind: "milestone", title: "v0.2\u200B" }]))).toContain("characters that do not show");
+  expect(errorOf(file([{ kind: "milestone", title: "a", description: "one\x1b[2Jtwo" }]))).toBe(
+    "item 1 has a description with characters that do not show, such as control characters",
+  );
+  expect(errorOf(file([{ kind: "milestone", title: "a", description: "one\r\ntwo" }]))).toBeNull();
   expect(errorOf(file([{ kind: "milestone", title: "a", due: "2027-02-30" }]))).toBe(
     'item 1 has the due date "2027-02-30": use a date such as "2027-01-31"',
   );
@@ -118,8 +124,8 @@ test("items are created in order, and the first failure stops the rest", async (
 test("after a /create, the screen and the coach hear what was created, with numbers", () => {
   const [a, b] = items("a", "b");
   expect(createdNews(repo, { kind: "all", created: [{ item: a!, number: 3 }, { item: b!, number: 4 }] })).toEqual({
-    screen: [{ kind: "note", text: 'Created in me/honk: milestone #3 "a", milestone #4 "b".' }],
-    coach: 'The developer typed /create: remex created milestone #3 "a", milestone #4 "b" in me/honk.',
+    screen: [{ kind: "note", text: 'Created in me/honk: milestone #3 "a" and milestone #4 "b".' }],
+    coach: 'The developer typed /create: remex created milestone #3 "a" and milestone #4 "b" in me/honk.',
   });
 });
 

@@ -36,8 +36,7 @@ import {
   createItems,
   errorNews,
   type NewMilestone,
-  proposalFileText,
-  type ProposalItem,
+  type Proposal,
   type ProposalStore,
   proposalText,
 } from "./proposal.ts";
@@ -150,8 +149,6 @@ export interface Host {
   clock: Clock;
 }
 
-type CloseMessage = Extract<Message, { kind: "close" }>;
-
 /** How often a running timer saves the time remex last ran, for a restart after a crash. */
 const SEEN_EVERY_MS = 60_000;
 /** How long a quit waits for the pomodoro writes. */
@@ -194,6 +191,8 @@ export class Remex {
   #news: string[] = [];
   /** The proposal work, one after another: a check, a /create, a /drop. */
   #proposalWork: Promise<void> = Promise.resolve();
+  /** The last coach turn started: the next one waits for it. */
+  #lastTurn: Promise<unknown> = Promise.resolve();
 
   /**
    * Builds remex with today's conversation so far in the chat, then the start
@@ -266,8 +265,9 @@ export class Remex {
     this.#quitting.abort();
     if (this.#state.timer.kind !== "idle") this.#saveTimer(this.#state.timer, this.#host.clock.now());
     // A write that hangs, such as on a lost network folder, must not keep remex open.
+    // A /create that runs gets the same time to clean up its proposal file.
     const waited = new Promise((done) => setTimeout(done, QUIT_WAIT_MS));
-    void Promise.race([this.#writing, waited]).then(() => this.#host.quit());
+    void Promise.race([Promise.all([this.#writing, this.#proposalWork]), waited]).then(() => this.#host.quit());
   }
 
   /** Handles one line the user typed and sent with Enter. */
@@ -347,7 +347,8 @@ export class Remex {
   async open(): Promise<void> {
     await this.#greet({ first: () => this.refreshFacts(), atStart: true });
     // Shown at start, unless the end of the opening already showed it.
-    await this.#proposalTask("read the proposal", () => this.#checkProposal({ show: "when new" }));
+    const project = this.#currentProject();
+    if (project !== null) await this.#proposalTask("read the proposal", () => this.#checkProposal(project, { show: "when new" }));
   }
 
   /**
@@ -415,13 +416,11 @@ export class Remex {
       const current = this.#state.current;
       const newProject = current === null || this.#projectsHeard.has(current) ? null : current;
       if (newProject !== null) this.#projectsHeard.add(newProject);
-      const news = this.#news.splice(0);
-      const result = await this.#coachTurn({ kind: "you", text, at, facts, issues, newProject, news });
+      const result = await this.#coachTurn({ kind: "you", text, at, facts, issues, newProject });
       // What the coach did not get goes with the next message.
       if (!result.ok) {
         if (this.#issuesHeard === issues) this.#issuesHeard = null;
         if (newProject !== null) this.#projectsHeard.delete(newProject);
-        this.#news.unshift(...news);
       }
     })();
     // Counted at once, though its turn starts after the greeting: a /close
@@ -445,21 +444,19 @@ export class Remex {
     // The turns before it may still save the plan: read the day's file after them.
     // A day not opened yet is closed without its opening, which would ask for a plan.
     await Promise.all([this.#turnsDone, this.#greeting, this.refreshFacts()]);
-    let message: Omit<CloseMessage, "news">;
+    let message: Message;
     try {
       message = await this.#closeMessage(day, at);
     } catch (err) {
       this.#add({ kind: "error", text: `cannot close the day: ${(err as Error).message}` });
       return;
     }
-    const news = this.#news.splice(0);
-    const result = await this.#coachTurn({ ...message, news });
-    if (!result.ok) this.#news.unshift(...news);
+    const result = await this.#coachTurn(message);
     if (result.ok && (await this.#host.coach.dayStatus(day)) === "new") await this.#host.coach.setDayStatus(day, "open");
   }
 
-  /** The close message for `day`, without the news. */
-  async #closeMessage(day: Day, at: Date): Promise<Omit<CloseMessage, "news">> {
+  /** The close message for `day`. */
+  async #closeMessage(day: Day, at: Date): Promise<Message> {
     const file = await this.#host.coach.readFile(dayFile(day));
     const dayFacts = await this.#dayFacts(day, file);
     return { kind: "close", at, facts: await this.#factsBlock(dayOf(at)), day, dayFacts, closed: file !== null && isClosed(file) };
@@ -566,18 +563,34 @@ export class Remex {
   }
 
   /**
-   * Runs one coach turn and streams its answer into one coach line. While it
-   * runs, the status bar says the coach is thinking. A failure shows as an
-   * error line, unless remex is quitting.
+   * Runs one coach turn after the turns before it, and streams its answer
+   * into one coach line. While it waits and runs, the status bar says the
+   * coach is thinking. A failure shows as an error line, unless remex is
+   * quitting.
+   *
+   * The news goes with the turn when it starts, after the proposal work
+   * before it: the check at the end of the turn before, or a /create. A turn
+   * that fails gives its news back for the next one.
    */
   #coachTurn(message: Message): Promise<TurnResult> {
-    const turn = this.#runCoachTurn(message);
+    this.#set({ turnsRunning: this.#state.turnsRunning + 1 });
+    const before = this.#lastTurn;
+    const turn = (async () => {
+      await before;
+      await this.#proposalWork;
+      const news = this.#news.splice(0);
+      const result = await this.#runCoachTurn(message, news);
+      if (!result.ok) this.#news.unshift(...news);
+      return result;
+    })();
+    this.#lastTurn = turn.catch(() => {});
     this.#turnsDone = Promise.all([this.#turnsDone, turn]);
     return turn;
   }
 
-  async #runCoachTurn(message: Message): Promise<TurnResult> {
-    this.#set({ turnsRunning: this.#state.turnsRunning + 1 });
+  async #runCoachTurn(message: Message, news: readonly string[]): Promise<TurnResult> {
+    // The proposal of the project the turn is about, though the developer may pick another meanwhile.
+    const project = this.#currentProject();
     // The index of this turn's coach line, once the first text arrived.
     let at: number | null = null;
     let answer = "";
@@ -597,7 +610,7 @@ export class Remex {
       answer = "";
     };
     const result = await this.#host.coach
-      .turn({ message, onText, onReset, signal: this.#quitting.signal })
+      .turn({ message, news, onText, onReset, signal: this.#quitting.signal })
       .catch(
       (err): TurnResult => ({ ok: false, error: String(err) }),
     );
@@ -611,7 +624,7 @@ export class Remex {
       this.#add({ kind: "error", text: `the coach stopped: ${result.error}` });
     }
     // The coach may have written a proposal in this turn, even one that failed.
-    if (!this.#quitting.signal.aborted) await this.#proposalTask("read the proposal", () => this.#checkProposal({ show: "when new" }));
+    if (!this.#quitting.signal.aborted && project !== null) void this.#proposalTask("read the proposal", () => this.#checkProposal(project, { show: "when new" }));
     return result;
   }
 
@@ -695,7 +708,7 @@ export class Remex {
     }
     if (this.#refuseWhileWorking()) return;
     this.#makeCurrent(project.name, { note: "say" });
-    void this.#proposalTask("read the proposal", () => this.#checkProposal({ show: "always" }));
+    void this.#proposalTask("read the proposal", () => this.#checkProposal(project, { show: "always" }));
   };
 
   /** The project of the config with `name`, or null after an error line that names the known ones. */
@@ -814,19 +827,19 @@ export class Remex {
    * A failure shows as "cannot <what>: ...", and the next task still runs.
    */
   #write(what: string, task: () => Promise<void>): void {
-    this.#writing = this.#writing.then(task).catch((err: Error) => {
+    this.#writing = this.#after(this.#writing, what, task);
+  }
+
+  /** `task` after `before`. A failure shows as "cannot <what>: ...". The result never rejects. */
+  #after(before: Promise<void>, what: string, task: () => Promise<void>): Promise<void> {
+    return before.then(task).catch((err: Error) => {
       this.#add({ kind: "error", text: `cannot ${what}: ${err.message}` });
     });
   }
 
-  /**
-   * Runs `task` after the proposal work before it, so a /create never runs
-   * while the file is read. A failure shows as "cannot <what>: ...".
-   */
+  /** Runs `task` after the proposal work before it, so a /create never runs while the file is read. */
   #proposalTask(what: string, task: () => Promise<void>): Promise<void> {
-    this.#proposalWork = this.#proposalWork.then(task).catch((err: Error) => {
-      this.#add({ kind: "error", text: `cannot ${what}: ${err.message}` });
-    });
+    this.#proposalWork = this.#after(this.#proposalWork, what, task);
     return this.#proposalWork;
   }
 
@@ -837,37 +850,43 @@ export class Remex {
   }
 
   /**
-   * Reads the current project's proposal file. A good proposal shows in full
-   * when its text is new since remex last read it, or always with "always".
-   * A bad one is not shown: the coach hears what is wrong, once per text.
+   * Reads `project`'s proposal file. A good proposal shows in full when its
+   * text is new since remex last read it, or always with "always".
    */
-  async #checkProposal({ show }: { show: "when new" | "always" }): Promise<void> {
-    const project = this.#currentProject();
-    if (project === null) return;
-    const seen = this.#see(project, await this.#host.proposals.read(project.name));
-    if (seen === null) return;
-    if (!seen.checked.ok) {
-      if (seen.isNew) this.#news.push(errorNews(project.name, seen.checked.error));
-      return;
-    }
-    if (seen.isNew || show === "always") this.#showProposal(project.name, seen.checked);
+  async #checkProposal(project: ProjectView, { show }: { show: "when new" | "always" }): Promise<void> {
+    const seen = await this.#readProposal(project);
+    if (seen !== null && seen.checked.ok && (seen.isNew || show === "always")) this.#showProposal(project.name, seen.checked);
   }
 
-  /** Keeps `text`, a project's proposal file as read now, and what it holds, and says whether remex has not seen that text before. Null when there is no file. */
-  #see(project: ProjectView, text: string | null): { checked: CheckedProposal; isNew: boolean } | null {
+  /**
+   * Reads `project`'s proposal file, and keeps its text and what it holds.
+   * `isNew` says that remex had not read that text before, and `shown` is
+   * the text remex read before, if any. A bad proposal is never shown: the
+   * coach hears what is wrong, once per text. Null when there is no file.
+   */
+  async #readProposal(project: ProjectView): Promise<{ text: string; checked: CheckedProposal; isNew: boolean; before: string | null } | null> {
+    const text = await this.#host.proposals.read(project.name);
+    const before = this.#proposals.get(project.name);
     if (text === null) {
       this.#proposals.delete(project.name);
       return null;
     }
-    const before = this.#proposals.get(project.name);
-    if (before?.text === text) return { checked: before.checked, isNew: false };
+    if (before?.text === text) return { text, checked: before.checked, isNew: false, before: before.text };
     const checked = checkProposal(text, project.repo);
     this.#proposals.set(project.name, { text, checked });
-    return { checked, isNew: true };
+    if (!checked.ok) this.#news.push(errorNews(project.name, checked.error));
+    return { text, checked, isNew: true, before: before?.text ?? null };
   }
 
   #showProposal(project: ProjectName, { proposal, repo }: Extract<CheckedProposal, { ok: true }>): void {
     this.#add({ kind: "note", text: proposalText({ project, repo, proposal, current: this.#state.current }) });
+  }
+
+  /** The current project, or null after an error line, for /create and /drop. `what` is "create" or "drop". */
+  #proposalProject(what: string): ProjectView | null {
+    const project = this.#currentProject();
+    if (project === null) this.#add({ kind: "error", text: `no projects in the config: there is no proposal to ${what}` });
+    return project;
   }
 
   /**
@@ -876,62 +895,60 @@ export class Remex {
    * it, nothing is created: remex shows the new one.
    */
   async #create(): Promise<void> {
-    const project = this.#currentProject();
-    if (project === null) {
-      this.#add({ kind: "error", text: "no projects in the config: there is no proposal to create" });
-      return;
-    }
+    const project = this.#proposalProject("create");
+    if (project === null) return;
     const { name } = project;
-    const shown = this.#proposals.get(name);
-    const text = await this.#host.proposals.read(name);
-    const seen = this.#see(project, text);
+    const seen = await this.#readProposal(project);
     if (seen === null) {
       this.#add({ kind: "note", text: `No proposal for ${name}.` });
       return;
     }
     if (!seen.checked.ok) {
-      if (seen.isNew) this.#news.push(errorNews(name, seen.checked.error));
-      this.#add({ kind: "error", text: `the proposal for ${name} has an error, so nothing was created: the coach hears what is wrong with your next message` });
+      this.#add({ kind: "error", text: `the proposal for ${name} has an error, so nothing was created: ${seen.checked.error}` });
       return;
     }
-    if (shown?.text !== text) {
-      this.#add({ kind: "note", text: `The proposal for ${name} changed since remex showed it, so nothing was created. Here it is now:` });
+    if (seen.isNew) {
+      const why = seen.before === null ? "remex had not shown it yet" : "it changed since remex showed it";
+      this.#add({ kind: "note", text: `Nothing was created: ${why}. Here it is now:` });
       this.#showProposal(name, seen.checked);
       return;
     }
     const { proposal, repo } = seen.checked;
     const outcome = await createItems(proposal.items, (item) =>
-      this.#createItem(repo, item).catch((err): Read<number> => ({ ok: false, error: String(err) })),
+      this.#host.createMilestone(repo, item).catch((err): Read<number> => ({ ok: false, error: String(err) })),
     );
     const news = createdNews(repo, outcome);
     this.#news.push(news.coach);
-    if (outcome.kind === "all") {
-      await this.#host.proposals.remove(name);
-      this.#proposals.delete(name);
-    } else if (outcome.created.length > 0) {
-      // What was created leaves the proposal: the next /create tries only the rest.
-      const rest = { items: outcome.rest };
-      const restText = proposalFileText(rest);
-      await this.#host.proposals.write(name, restText);
-      this.#proposals.set(name, { text: restText, checked: { ok: true, proposal: rest, repo } });
-    }
     for (const line of news.screen) this.#add(line);
-    // The sidebar and the coach see the new milestones now, not at the next refresh.
-    if (outcome.created.length > 0) await this.#refreshProject(project);
+    if (outcome.created.length > 0) {
+      await this.#leaveProposal(project, seen.text, outcome.kind === "all" ? null : { items: outcome.rest });
+      // The sidebar and the coach see the new milestones now, not at the next refresh.
+      await this.#refreshProject(project);
+    }
   }
 
-  /** Creates one item of a proposal in `repo`, and gives its number. Every item is a milestone, for now. */
-  #createItem(repo: RepoSlug, { title, description, due }: ProposalItem): Promise<Read<number>> {
-    return this.#host.createMilestone(repo, { title, description, due });
+  /**
+   * After a /create, what was created leaves `project`'s proposal file:
+   * `rest` is what is left, or null for nothing. When the coach wrote a new
+   * proposal meanwhile, the file no longer holds `shown`, and stays as the
+   * coach wrote it: the end of the coach's turn shows it.
+   */
+  async #leaveProposal(project: ProjectView, shown: string, rest: Proposal | null): Promise<void> {
+    const { name } = project;
+    if ((await this.#host.proposals.read(name)) !== shown) return;
+    if (rest === null) {
+      await this.#host.proposals.remove(name);
+      this.#proposals.delete(name);
+      return;
+    }
+    const text = await this.#host.proposals.write(name, rest);
+    this.#proposals.set(name, { text, checked: checkProposal(text, project.repo) });
   }
 
   /** /drop: removes the current project's proposal, and creates nothing. */
   async #drop(): Promise<void> {
-    const project = this.#currentProject();
-    if (project === null) {
-      this.#add({ kind: "error", text: "no projects in the config: there is no proposal to drop" });
-      return;
-    }
+    const project = this.#proposalProject("drop");
+    if (project === null) return;
     const { name } = project;
     const text = await this.#host.proposals.read(name);
     this.#proposals.delete(name);
