@@ -1,6 +1,7 @@
 // The sidebar: each project, the focused time of the day, and where it stands on GitHub.
+// The current project is marked with ">"; a click on a project selects it.
 //
-//   honk
+// > honk
 //     today: 1h 15m
 //     Hosted honk
 //     due in 30 days
@@ -11,6 +12,7 @@
 import { memo } from "react";
 import { ageLine, dueLine, type FactsState, isLate, issueCount, type Milestone, progressLine } from "../core/facts.ts";
 import { durationLine, focusedMinutes, type PomodoroEntry } from "../core/pomodoro.ts";
+import type { ProjectName } from "../core/config.ts";
 import type { ProjectView } from "../core/projects.ts";
 import type { RemexState } from "../core/remex.ts";
 import { clockTime, type Day } from "../shared/day.ts";
@@ -20,14 +22,16 @@ export const SIDEBAR_WIDTH = 30;
 /** The room inside the border, the padding, the indent of a fact, and a scrollbar. */
 const BAR_WIDTH = SIDEBAR_WIDTH - 7;
 
-type SidebarProps = Pick<RemexState, "projects" | "facts" | "today"> & {
+type SidebarProps = Pick<RemexState, "projects" | "facts" | "today" | "current"> & {
   /** The day's pomodoros. */
   pomodoros: readonly PomodoroEntry[];
+  /** A click on a project's block: its name, its focused time or its facts. */
+  onSelect: (project: ProjectName) => void;
   theme: Theme;
 };
 
 /** Memoized: a new chat line does not draw the sidebar again. */
-export const Sidebar = memo(function Sidebar({ projects, facts, today, pomodoros, theme }: SidebarProps) {
+export const Sidebar = memo(function Sidebar({ projects, facts, today, current, pomodoros, onSelect, theme }: SidebarProps) {
   const c = theme.colors;
   const focused = focusedMinutes(pomodoros);
   return (
@@ -45,10 +49,16 @@ export const Sidebar = memo(function Sidebar({ projects, facts, today, pomodoros
       {/* A list longer than the screen scrolls, so no project box shrinks to fit. */}
       <scrollbox flexGrow={1}>
         {projects.map((project) => (
-          <box key={project.name} marginBottom={1}>
-            <text fg={c.text}>
-              <strong>{project.name}</strong>
-            </text>
+          <box key={project.name} marginBottom={1} onMouseDown={() => onSelect(project.name)}>
+            {project.name === current ? (
+              <text fg={c.command}>
+                <strong>{`> ${project.name}`}</strong>
+              </text>
+            ) : (
+              <text fg={c.text}>
+                <strong>{`  ${project.name}`}</strong>
+              </text>
+            )}
             <FocusedToday minutes={focused.get(project.name) ?? 0} theme={theme} />
             <ProjectFacts project={project} facts={facts.get(project.name)} today={today} theme={theme} />
           </box>

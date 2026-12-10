@@ -149,7 +149,8 @@ test("the sidebar shows four lines for a milestone, and two without one", async 
   expect(await screen()).toContain(
     ["honk", "  Hosted honk", "  due in 30 days", "  11 of 45 issues closed"].join("\n"),
   );
-  expect(await screen()).toContain("  last change: today\nother\n  no milestone\n  last change: 14 days ago");
+  expect(await screen()).toContain("> honk\n  Hosted honk");
+  expect(await screen()).toContain("  last change: today\n  other\n  no milestone\n  last change: 14 days ago");
 });
 
 test("a late milestone says how late", async () => {
@@ -403,7 +404,8 @@ test("the placeholder fits on one line in an 80 column terminal", async () => {
 /** The text in the input box, from the screen: the rows after "> ", up to the box's border. */
 async function inputText(app: Awaited<ReturnType<typeof renderApp>>): Promise<string> {
   const rows = (await app.screen()).split("\n");
-  const first = rows.findIndex((row) => row.includes("│ > "));
+  // At the start of a row: the sidebar marks the current project with "> " too.
+  const first = rows.findIndex((row) => row.startsWith("│ > "));
   const out: string[] = [];
   for (let i = first; rows[i]!.startsWith("│"); i++) out.push(rows[i]!.slice(4).split("│")[0]!.trimEnd());
   return out.join("\n");
@@ -499,7 +501,7 @@ const TWO_PROJECTS: Startup = {
 /** The screen left of the sidebar, where the Tab list shows, with the input row left out. */
 async function chatSide(app: Awaited<ReturnType<typeof renderApp>>): Promise<string> {
   const rows = (await app.screen()).split("\n").map((row) => row.slice(0, 70));
-  return rows.filter((row) => !row.includes("│ > ")).join("\n");
+  return rows.filter((row) => !row.startsWith("│ > ")).join("\n");
 }
 
 /** Types `text`, then presses each of `keys`: "tab", "shift+tab", "up", "down", "escape" or "enter". */
@@ -610,5 +612,21 @@ test("the list lines up with the word, also on a second line", async () => {
   });
   const rows = (await app.screen()).split("\n");
   const word = rows.find((row) => row.includes("│   /pomodoro honk"))!.indexOf("honk");
-  expect(rows.find((row) => row.includes("> honk"))!.indexOf("honk")).toBe(word);
+  // The list's row, not the sidebar's: the sidebar marks the current project with "> " too.
+  const listRow = rows.find((row) => row.includes("> honk") && row.indexOf("> honk") < word)!;
+  expect(listRow.indexOf("honk")).toBe(word);
+});
+
+test("a click on a project in the sidebar selects it, and the sidebar marks it with '>'", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  const rows = (await app.screen()).split("\n");
+  expect(rows.some((row) => row.includes("│ > honk"))).toBe(true);
+  // Its second line, not its name: the whole block is the target.
+  const y = rows.findIndex((row) => row.includes("  hotline")) + 1;
+  const x = rows[y]!.indexOf("not a git clone");
+  await act(async () => app.mockMouse.click(x, y));
+  const after = await app.screen();
+  expect(after).toContain("│ > hotline");
+  expect(after).toContain("│   honk");
+  expect(after).toContain("current project: hotline");
 });

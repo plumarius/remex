@@ -86,7 +86,7 @@ test("the opening carries the facts as they are after the first read", async () 
   const host = testHost({ "me/honk": { ok: false, error: "no network" } });
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.open();
-  expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "honk | cannot read GitHub | no pomodoro in 90 days" });
+  expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days" });
 });
 
 test("the opening shows as a coach line, with no line from the user", async () => {
@@ -322,13 +322,13 @@ test("each line to the coach carries the focus of the last 7 days, today's new p
   const remex = await Remex.start(host, ONE_PROJECT);
   remex.submit("hi");
   await settle();
-  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 40m | last pomodoro: 6 days ago" });
+  expect(host.messages.at(-1)).toMatchObject({ facts: "current project: honk\nhonk | facts not read yet | 7 days: 40m | last pomodoro: 6 days ago" });
 
   remex.submit("/pomodoro honk login");
   runTo(remex, host, new Date(2026, 11, 9, 9, 30));
   remex.submit("hi");
   await settle();
-  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 1h 5m | last pomodoro: today" });
+  expect(host.messages.at(-1)).toMatchObject({ facts: "current project: honk\nhonk | facts not read yet | 7 days: 1h 5m | last pomodoro: today" });
 });
 
 test("a pomodoro record that cannot be read says so to the coach, and the next line reads it again", async () => {
@@ -340,7 +340,7 @@ test("a pomodoro record that cannot be read says so to the coach, and the next l
   };
   remex.submit("hi");
   await settle();
-  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | pomodoros: could not read" });
+  expect(host.messages.at(-1)).toMatchObject({ facts: "current project: honk\nhonk | facts not read yet | pomodoros: could not read" });
   remex.submit("still broken");
   await settle();
   // Shown once until a read works again.
@@ -351,7 +351,7 @@ test("a pomodoro record that cannot be read says so to the coach, and the next l
   host.pomodoros.days = days;
   remex.submit("hi again");
   await settle();
-  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | 7 days: 25m | last pomodoro: yesterday" });
+  expect(host.messages.at(-1)).toMatchObject({ facts: "current project: honk\nhonk | facts not read yet | 7 days: 25m | last pomodoro: yesterday" });
 });
 
 test("on a new day, a record that cannot be read shows one error for the opening and the line", async () => {
@@ -380,7 +380,7 @@ test("a pomodoro older than 90 days is not looked at", async () => {
   host.pomodoroEntries = [honkPomodoro(new Date(2026, 8, 10, 10, 0), 25)];
   remex.submit("hi");
   await settle();
-  expect(host.messages.at(-1)).toMatchObject({ facts: "honk | facts not read yet | no pomodoro in 90 days" });
+  expect(host.messages.at(-1)).toMatchObject({ facts: "current project: honk\nhonk | facts not read yet | no pomodoro in 90 days" });
 });
 
 test("after the computer slept past the end, the pomodoro counts up to the last tick, cut", async () => {
@@ -669,4 +669,82 @@ test("an input history that cannot be read shows an error, and remex starts with
   const remex = await Remex.start(host, ONE_PROJECT);
   expect(remex.snapshot().lines[0]).toEqual({ kind: "error", text: "cannot read the input history: permission denied" });
   expect(remex.snapshot().history).toEqual([]);
+});
+
+const TWO: Startup = {
+  kind: "ok",
+  settings: DEFAULT_SETTINGS,
+  projects: [
+    { name: "honk" as ProjectName, repo: { kind: "github", repo: "me/honk" as RepoSlug } },
+    { name: "remex" as ProjectName, repo: { kind: "github", repo: "me/remex" as RepoSlug } },
+  ],
+};
+
+/** A remex with two projects, started at 10:00 on an open day, with `saved` in current-project.json. */
+async function startTwo(saved: string | null = null) {
+  const host = testHost();
+  host.now = at(0);
+  host.statuses = { ...OPEN };
+  host.savedCurrent = saved;
+  const remex = await Remex.start(host, TWO);
+  return { host, remex };
+}
+
+test("the current project starts as the saved one, or the first of the config", async () => {
+  expect((await startTwo()).remex.snapshot().current).toBe("honk" as ProjectName);
+  expect((await startTwo("remex")).remex.snapshot().current).toBe("remex" as ProjectName);
+  expect((await startTwo("gone")).remex.snapshot().current).toBe("honk" as ProjectName);
+});
+
+test("a current project that cannot be read shows an error, and remex starts on the first project", async () => {
+  const host = testHost();
+  host.current.read = async () => {
+    throw new Error("EACCES");
+  };
+  const remex = await Remex.start(host, TWO);
+  expect(remex.snapshot().current).toBe("honk" as ProjectName);
+  expect(timerLines(remex)).toContain("cannot read the current project: EACCES");
+});
+
+test("/project and a click select the current project, save it, and say so", async () => {
+  const { host, remex } = await startTwo();
+  remex.submit("/project remex");
+  await settle();
+  expect(remex.snapshot().current).toBe("remex" as ProjectName);
+  expect(host.savedCurrent).toBe("remex");
+  remex.selectProject("honk");
+  // The one already current: nothing to say.
+  remex.selectProject("honk");
+  remex.submit("/project web");
+  expect(timerLines(remex)).toEqual([
+    "current project: remex",
+    "current project: honk",
+    "unknown project 'web': use one of honk, remex",
+  ]);
+});
+
+test("the current project cannot change while a pomodoro works, and can during its break", async () => {
+  const { host, remex } = await startTwo();
+  remex.submit("/pomodoro honk login");
+  remex.selectProject("remex");
+  expect(remex.snapshot().current).toBe("honk" as ProjectName);
+  expect(timerLines(remex).at(-1)).toBe("pomodoro 1 on honk is still running: '/stop' ends it");
+  runTo(remex, host, at(26));
+  remex.selectProject("remex");
+  expect(remex.snapshot().current).toBe("remex" as ProjectName);
+});
+
+test("a pomodoro on another project makes it the current one", async () => {
+  const { host, remex } = await startTwo();
+  remex.submit("/pomodoro remex tests");
+  await settle();
+  expect(remex.snapshot().current).toBe("remex" as ProjectName);
+  expect(host.savedCurrent).toBe("remex");
+});
+
+test("the coach hears the current project in every message", async () => {
+  const { host, remex } = await startTwo("remex");
+  remex.submit("hi");
+  await settle();
+  expect(host.messages.at(-1)).toMatchObject({ facts: expect.stringMatching(/^current project: remex\n/) });
 });
