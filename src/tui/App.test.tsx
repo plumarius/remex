@@ -486,3 +486,97 @@ test("a line brought back with Up is sent with Enter", async () => {
     { kind: "you", text: "again please" },
   ]);
 });
+
+const TWO_PROJECTS: Startup = {
+  kind: "ok",
+  settings: DEFAULT_SETTINGS,
+  projects: [
+    { name: name("honk"), repo: { kind: "problem", note: "not a git clone" } },
+    { name: name("hotline"), repo: { kind: "problem", note: "not a git clone" } },
+  ],
+};
+
+/** The screen left of the sidebar, where the Tab list shows, with the input row left out. */
+async function chatSide(app: Awaited<ReturnType<typeof renderApp>>): Promise<string> {
+  const rows = (await app.screen()).split("\n").map((row) => row.slice(0, 70));
+  return rows.filter((row) => !row.includes("│ > ")).join("\n");
+}
+
+/** Types `text`, then presses each of `keys`: "tab", "shift+tab", "up", "down", "escape" or "enter". */
+async function typeAndPress(app: Awaited<ReturnType<typeof renderApp>>, text: string, ...keys: string[]) {
+  await act(async () => {
+    await app.mockInput.typeText(text);
+    for (const key of keys) {
+      if (key === "tab") app.mockInput.pressTab();
+      else if (key === "shift+tab") app.mockInput.pressTab({ shift: true });
+      else if (key === "up" || key === "down") app.mockInput.pressArrow(key);
+      else if (key === "escape") app.mockInput.pressEscape();
+      else if (key === "enter") app.mockInput.pressEnter();
+    }
+  });
+}
+
+test("Tab with one match puts it in at once, with a space, and shows no list", async () => {
+  const app = await renderApp();
+  await typeAndPress(app, "/pom", "tab");
+  // The hint starts after the space: the cursor is after it.
+  expect(await inputText(app)).toBe("/pomodoro <project> <intention>");
+  expect(await chatSide(app)).not.toContain("Start a focus block");
+});
+
+test("Tab with several matches puts the best in and lists them all, with each summary", async () => {
+  const app = await renderApp();
+  await typeAndPress(app, "/s", "tab");
+  expect(await inputText(app)).toBe("/stop");
+  const screen = await app.screen();
+  expect(screen).toMatch(/│> \/stop\s+Stop the pomodoro or the break/);
+  expect(screen).toMatch(/│ {2}\/close\s+Close the day with a summary/);
+});
+
+test("Tab, Shift+Tab, Up and Down move through the matches, and the input history waits", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  await app.type("sent before");
+  const shown = async () => (await inputText(app)).replace(" <intention>", "");
+  await typeAndPress(app, "/pomodoro ho", "tab");
+  expect(await shown()).toBe("/pomodoro honk");
+  await typeAndPress(app, "", "tab");
+  expect(await shown()).toBe("/pomodoro hotline");
+  await typeAndPress(app, "", "tab"); // round to the first again
+  expect(await shown()).toBe("/pomodoro honk");
+  await typeAndPress(app, "", "shift+tab");
+  expect(await shown()).toBe("/pomodoro hotline");
+  await typeAndPress(app, "", "up");
+  expect(await shown()).toBe("/pomodoro honk");
+  await typeAndPress(app, "", "down");
+  expect(await shown()).toBe("/pomodoro hotline");
+});
+
+test("typing after a match goes on from it and closes the list", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  await typeAndPress(app, "/pomodoro ho", "tab");
+  await act(async () => app.mockInput.typeText("fix login"));
+  expect(await inputText(app)).toBe("/pomodoro honk fix login");
+  expect(await chatSide(app)).not.toContain("hotline");
+});
+
+test("Enter closes the list and keeps the match, without sending", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  await typeAndPress(app, "/pomodoro ho", "tab", "tab", "enter");
+  expect(await inputText(app)).toBe("/pomodoro hotline <intention>");
+  expect(app.remex.snapshot().lines.filter((line) => line.kind === "you")).toEqual([]);
+  expect(await chatSide(app)).not.toContain("honk");
+});
+
+test("Esc puts back what was typed", async () => {
+  const app = await renderApp({ startup: TWO_PROJECTS });
+  await typeAndPress(app, "/pomodoro ho", "tab", "tab", "escape");
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(await inputText(app)).toBe("/pomodoro ho <intention>");
+  expect(await chatSide(app)).not.toContain("hotline");
+});
+
+test("Tab in chat text does nothing", async () => {
+  const app = await renderApp();
+  await typeAndPress(app, "hello", "tab");
+  expect(await inputText(app)).toBe("hello");
+});

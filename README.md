@@ -26,6 +26,13 @@ before, also after a restart. A line that starts with `/` is a command:
 | `/close` | Ends the day: the coach sets the day's numbers next to the plan, asks how you saw it and where to restart, and saves the record in `days/`. |
 | `/quit` | Leaves remex, like Ctrl+C. |
 
+Tab completes the word at the cursor: a command name, or the project of
+`/pomodoro`. With one match it goes in at once. With several, the best one goes
+in and a list shows them all: Tab, Shift+Tab, Up and Down put the next or
+previous match in, typing goes on from the match, Enter closes the list and
+keeps the match, and Esc puts back what you typed. `/po` finds `/pomodoro`,
+and `/pomodoro ho` finds `honk`.
+
 The status bar counts down, and the sidebar shows each project's focused time
 of the day. A pomodoro never calls the coach. If remex stops in the middle of
 one, it goes on after a restart while its time has not run out.

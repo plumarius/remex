@@ -1,6 +1,8 @@
 // Every line the user types goes through parseInput. A line that starts with
 // "/" is a command, and COMMANDS is the one table of commands.
 
+import { fuzzyMatch } from "../shared/fuzzy.ts";
+
 /** A command that parsed, with its arguments. */
 export type Command =
   | { name: "quit" }
@@ -15,21 +17,37 @@ export type Input =
   | { kind: "command"; command: Command }
   | { kind: "error"; message: string };
 
+/** Where the values of an argument come from, for Tab. */
+export type ValueSource = "projects";
+
+/** The values of each source, such as the project names of the config. */
+export type CompletionSources = Record<ValueSource, readonly string[]>;
+
+interface CommandArg {
+  /** As the hint after the cursor and the error lines show it: "<project>". */
+  syntax: string;
+  /** Where Tab finds its values. Without one, Tab completes nothing there. */
+  values?: ValueSource;
+}
+
 interface CommandSpec {
-  /** The arguments, as the hint after the cursor and the error lines show them. Each is one word but the last. */
-  args: string[];
+  /** What it does, short: the Tab list shows it beside the name. */
+  summary: string;
+  /** Each argument is one word but the last, which takes the rest of the line. */
+  args: CommandArg[];
   /** Builds the command from the words after its name; `words` has one entry per arg at most. */
   parse(words: string[]): Command;
 }
 
 const COMMANDS: Record<string, CommandSpec> = {
-  quit: { args: [], parse: () => ({ name: "quit" }) },
+  quit: { summary: "Leave remex", args: [], parse: () => ({ name: "quit" }) },
   pomodoro: {
-    args: ["<project>", "<intention>"],
+    summary: "Start a focus block on a project",
+    args: [{ syntax: "<project>", values: "projects" }, { syntax: "<intention>" }],
     parse: ([project = "", intention = ""]) => ({ name: "pomodoro", project, intention }),
   },
-  stop: { args: [], parse: () => ({ name: "stop" }) },
-  close: { args: [], parse: () => ({ name: "close" }) },
+  stop: { summary: "Stop the pomodoro or the break", args: [], parse: () => ({ name: "stop" }) },
+  close: { summary: "Close the day with a summary", args: [], parse: () => ({ name: "close" }) },
 };
 
 /** Whether remex takes `line` as a command, and not as chat: "  /quit" is one. */
@@ -79,7 +97,7 @@ export function argsHint(line: string): string | null {
     const only = names.length === 1 ? names[0] : undefined;
     const spec = only === undefined ? undefined : lookup(only);
     if (only === undefined || !spec) return null;
-    const hint = only.slice(typed.length) + spec.args.map((arg) => ` ${arg}`).join("");
+    const hint = only.slice(typed.length) + spec.args.map((arg) => ` ${arg.syntax}`).join("");
     return hint === "" ? null : hint;
   }
   const spec = lookup(typed);
@@ -88,7 +106,97 @@ export function argsHint(line: string): string | null {
   const left = spec.args.slice(splitArgs(rest, spec.args.length).length);
   if (left.length === 0) return null;
   const afterSpace = /\s$/.test(rest);
-  return (afterSpace ? "" : " ") + left.join(" ");
+  return (afterSpace ? "" : " ") + left.map((arg) => arg.syntax).join(" ");
+}
+
+/** One match for the word at the cursor, as it goes in the input and as the Tab list shows it. */
+export interface Completion {
+  /** The whole input with the match put in: "/pomodoro honk ". */
+  line: string;
+  /** Where the cursor goes in `line`, as a UTF-16 index: after the match and its space. */
+  cursor: number;
+  /** Where the match starts in `line`, as a UTF-16 index: the Tab list lines up with it. */
+  start: number;
+  /** The match as the list shows it: "/pomodoro", "honk". */
+  label: string;
+  /** The UTF-16 indexes in `label` of the characters the typed word matched. */
+  highlights: number[];
+  /** Shown muted beside the label: a command's summary. */
+  detail?: string;
+}
+
+/**
+ * The matches for the word at `cursor` in `line`, best first: a command name
+ * after a "/" at the start, or the value of an argument that has a source.
+ * Each one carries the whole new line. `cursor` is a UTF-16 index.
+ *
+ *   completions("/pom", 4, sources)          -> [{ line: "/pomodoro ", cursor: 10, label: "/pomodoro", ... }]
+ *   completions("/pomodoro ho", 12, sources) -> [{ line: "/pomodoro honk ", label: "honk" }, { ... "hotline" }]
+ *   completions("hello", 5, sources)         -> []
+ */
+export function completions(line: string, cursor: number, sources: CompletionSources): Completion[] {
+  const { before, word, after } = wordAt(line, cursor);
+  /** The line with `text` in place of the word, and a space after it unless one follows. */
+  const put = (text: string) => {
+    const head = `${before}${text}${/^\s/.test(after) ? "" : " "}`;
+    return { line: head + after, cursor: head.length, start: before.length };
+  };
+
+  if (before.trim() === "" && word.startsWith("/")) {
+    return rank(word.slice(1), Object.keys(COMMANDS)).map(({ name, positions }) => ({
+      ...put(`/${name}`),
+      label: `/${name}`,
+      // The label starts with "/", so the name's positions move by one.
+      highlights: positions.map((p) => p + 1),
+      detail: lookup(name)?.summary,
+    }));
+  }
+
+  // The word is an argument: find the command, and which of its arguments it is.
+  const head = /^\s*\/(\S+)\s+(.*)$/s.exec(before);
+  const spec = head ? lookup(head[1] ?? "") : undefined;
+  if (!head || !spec) return [];
+  const index = (head[2] ?? "").split(/\s+/).filter((w) => w !== "").length;
+  const source = spec.args[index]?.values;
+  if (!source) return [];
+  return rank(word, sources[source]).map(({ name, positions }) => ({ ...put(name), label: name, highlights: positions }));
+}
+
+/**
+ * Splits `line` around the word the cursor is in or at the end of. The word
+ * goes on to the next space, as in zsh:
+ *
+ *   wordAt("/pomodoro ho fix", 12) -> { before: "/pomodoro ", word: "ho", after: " fix" }
+ *   wordAt("/pomodoro ", 10)       -> { before: "/pomodoro ", word: "", after: "" }
+ */
+function wordAt(line: string, cursor: number): { before: string; word: string; after: string } {
+  const start = cursor - (/\S*$/.exec(line.slice(0, cursor))?.[0].length ?? 0);
+  const end = cursor + (/^\S*/.exec(line.slice(cursor))?.[0].length ?? 0);
+  return { before: line.slice(0, start), word: line.slice(start, end), after: line.slice(end) };
+}
+
+type Ranked = { name: string; positions: number[] };
+
+/**
+ * The names that match `query`, best first: those that start with it, by
+ * name, then the other fuzzy matches, by score (see fuzzy.ts). Case is ignored.
+ *
+ *   rank("s", ["close", "quit", "stop"]) -> stop (a prefix), then close
+ */
+function rank(query: string, names: readonly string[]): Ranked[] {
+  const prefix: Ranked[] = [];
+  const rest: (Ranked & { score: number })[] = [];
+  for (const name of names) {
+    const match = fuzzyMatch(query, name);
+    if (!match) continue;
+    // A prefix match covers the first characters of the name, one after the other.
+    if (match.positions.every((p, i) => p === i)) prefix.push({ name, positions: match.positions });
+    else rest.push({ name, ...match });
+  }
+  const byName = (a: Ranked, b: Ranked) => a.name.localeCompare(b.name);
+  prefix.sort(byName);
+  rest.sort((a, b) => b.score - a.score || byName(a, b));
+  return [...prefix, ...rest.map(({ name, positions }) => ({ name, positions }))];
 }
 
 function lookup(name: string): CommandSpec | undefined {
@@ -97,7 +205,7 @@ function lookup(name: string): CommandSpec | undefined {
 
 /** "/pomodoro <project> <intention>" */
 function usage(name: string, spec: CommandSpec): string {
-  return [`/${name}`, ...spec.args].join(" ");
+  return [`/${name}`, ...spec.args.map((arg) => arg.syntax)].join(" ");
 }
 
 /**
