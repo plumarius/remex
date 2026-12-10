@@ -17,14 +17,12 @@ const ONE_PROJECT: Startup = {
 };
 const OPEN: Record<string, DayStatus> = { "2026-12-09": "open" };
 
-/** A day the developer talked on, until 12:00: a later start is a return. */
-const TALKED: Record<string, TranscriptEntry[]> = {
-  "2026-12-09": [
-    { from: "coach", text: "Morning.", at: new Date(2026, 11, 9, 9, 0).toISOString(), greeting: true },
-    { from: "you", text: "fix login", at: new Date(2026, 11, 9, 12, 0).toISOString() },
-    { from: "coach", text: "Good.", at: new Date(2026, 11, 9, 12, 0).toISOString() },
-  ],
-};
+/** The transcript of 2026-12-09, where the developer talked until 12:00: a later start is a return. */
+const TALKED: TranscriptEntry[] = [
+  { from: "coach", text: "Morning.", at: new Date(2026, 11, 9, 9, 0).toISOString(), greeting: true },
+  { from: "you", text: "fix login", at: new Date(2026, 11, 9, 12, 0).toISOString() },
+  { from: "coach", text: "Good.", at: new Date(2026, 11, 9, 12, 0).toISOString() },
+];
 
 /** A remex started at `now`, with the day `statuses` and `transcripts` on disk. */
 async function startAt(
@@ -42,6 +40,9 @@ async function startAt(
   return { host, remex, kinds };
 }
 
+/** A remex started at `now` on the open day 2026-12-09, with `lines` as its transcript. */
+const startOpenDay = (now: Date, lines: TranscriptEntry[] = TALKED) => startAt(now, OPEN, ONE_PROJECT, { "2026-12-09": lines });
+
 test("the first start of a day opens the day", async () => {
   const { remex, kinds } = await startAt(new Date(2026, 11, 9, 9, 0));
   await remex.open();
@@ -49,33 +50,26 @@ test("the first start of a day opens the day", async () => {
 });
 
 test("a later start on the same day gets a welcome back", async () => {
-  const { remex, kinds } = await startAt(new Date(2026, 11, 9, 15, 0), OPEN, ONE_PROJECT, TALKED);
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 9, 15, 0));
   await remex.open();
   expect(kinds()).toEqual(["welcome back"]);
 });
 
 test("no welcome back while the coach's last greeting waits for an answer", async () => {
-  const waiting = { "2026-12-09": [...(TALKED["2026-12-09"] ?? []), { from: "coach" as const, text: "Welcome back.", at: new Date(2026, 11, 9, 13, 0).toISOString(), greeting: true as const }] };
-  const { remex, kinds } = await startAt(new Date(2026, 11, 9, 15, 0), OPEN, ONE_PROJECT, waiting);
-  await remex.open();
-  expect(kinds()).toEqual([]);
-});
-
-test("no welcome back when the developer has not written today", async () => {
-  const onlyOpening = { "2026-12-09": (TALKED["2026-12-09"] ?? []).slice(0, 1) };
-  const { remex, kinds } = await startAt(new Date(2026, 11, 9, 15, 0), OPEN, ONE_PROJECT, onlyOpening);
+  const welcomeBack: TranscriptEntry = { from: "coach", text: "Welcome back.", at: new Date(2026, 11, 9, 13, 0).toISOString(), greeting: true };
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 9, 15, 0), [...TALKED, welcomeBack]);
   await remex.open();
   expect(kinds()).toEqual([]);
 });
 
 test("no welcome back on a restart within 5 minutes of the last line", async () => {
-  const { remex, kinds } = await startAt(new Date(2026, 11, 9, 12, 4), OPEN, ONE_PROJECT, TALKED);
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 9, 12, 4));
   await remex.open();
   expect(kinds()).toEqual([]);
 });
 
 test("before 4:00 it is still the day before: a welcome back", async () => {
-  const { remex, kinds } = await startAt(new Date(2026, 11, 10, 3, 0), OPEN, ONE_PROJECT, TALKED);
+  const { remex, kinds } = await startOpenDay(new Date(2026, 11, 10, 3, 0));
   await remex.open();
   expect(kinds()).toEqual(["welcome back"]);
 });

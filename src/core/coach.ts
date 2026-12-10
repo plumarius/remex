@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type Day, dayOf } from "../shared/day.ts";
 import type { Attempt, Claude } from "./claude.ts";
 import { appendLines, listNames, readIfThere, readJson, readLines, writeJson } from "./dataFiles.ts";
-import { type Message, promptFor } from "./coachMessages.ts";
+import { type Message, promptFor, speaksFirst } from "./coachMessages.ts";
 import { type DayStatus, daysIn, lastDayBefore } from "./files.ts";
 
 /** One message of a day's transcript. */
@@ -19,7 +19,12 @@ export interface TranscriptEntry {
 }
 
 /** How long the developer stays away before a start gets a welcome back. */
-export const RETURN_GAP_MS = 5 * 60 * 1000;
+const RETURN_GAP_MS = 5 * 60 * 1000;
+
+/** Whether the developer wrote anything in `transcript`. */
+export function talked(transcript: readonly TranscriptEntry[]): boolean {
+  return transcript.some((entry) => entry.from === "you");
+}
 
 /**
  * Whether a start on a day already open gets a welcome back: the developer
@@ -30,7 +35,7 @@ export const RETURN_GAP_MS = 5 * 60 * 1000;
 export function isReturn(transcript: readonly TranscriptEntry[], now: Date): boolean {
   const last = transcript.at(-1);
   if (last === undefined || last.greeting) return false;
-  if (!transcript.some((entry) => entry.from === "you")) return false;
+  if (!talked(transcript)) return false;
   return now.getTime() - Date.parse(last.at) >= RETURN_GAP_MS;
 }
 
@@ -92,7 +97,7 @@ export class Coach {
       return { ok: false, error: result.error };
     }
     if (sessionId !== known) await this.#writeSessions({ ...sessions, [day]: sessionId });
-    const greeting = message.kind === "opening" || message.kind === "welcome back" ? { greeting: true as const } : {};
+    const greeting = speaksFirst(message) ? { greeting: true as const } : {};
     await this.#append(day, [...you, { from: "coach", text: result.text, at: new Date().toISOString(), ...greeting }]);
     return { ok: true, text: result.text };
   }

@@ -101,6 +101,20 @@ function projectFacts({ repo }: ProjectView, state: FactsState | undefined, toda
   return parts;
 }
 
+/** Whether the coach speaks first for `message`, with no line from the developer to answer. */
+export function speaksFirst(message: Message): boolean {
+  switch (message.kind) {
+    case "opening":
+    case "welcome back":
+      return true;
+    case "you":
+    case "close":
+      return false;
+    default:
+      return message satisfies never;
+  }
+}
+
 /** The prompt for `message`. */
 export function promptFor(message: Message): string {
   const time = `[${clockTime(message.at)}]`;

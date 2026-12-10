@@ -174,13 +174,13 @@ test("a welcome back is marked as a greeting in the transcript", async () => {
 });
 
 test("a start is a return only after the developer wrote, got an answer, and stayed away 5 minutes", () => {
+  const at = (minute: number) => new Date(2026, 11, 9, 9, minute);
   const line = (from: "you" | "coach", minute: number, greeting?: true): TranscriptEntry => ({
     from,
     text: "",
-    at: new Date(2026, 11, 9, 9, minute).toISOString(),
-    ...(greeting ? { greeting } : {}),
+    at: at(minute).toISOString(),
+    greeting,
   });
-  const at = (minute: number) => new Date(2026, 11, 9, 9, minute);
   const talked = [line("coach", 0, true), line("you", 1), line("coach", 1)];
   expect(isReturn(talked, at(6))).toBe(true);
   // A restart within 5 minutes of the last line.

@@ -3,7 +3,7 @@
 
 import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
 import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
-import { type Coach, isReturn, type TurnResult } from "./coach.ts";
+import { type Coach, isReturn, talked, type TurnResult } from "./coach.ts";
 import { factsBlock, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
@@ -142,9 +142,13 @@ export class Remex {
    */
   static async start(host: Host, startup: Startup): Promise<Remex> {
     let earlier: ChatLine[];
+    // A transcript that cannot be read is not a return: no welcome back.
+    let returning = false;
     try {
-      const entries = await host.coach.transcript(dayOf(host.clock.now()));
+      const now = host.clock.now();
+      const entries = await host.coach.transcript(dayOf(now));
       earlier = entries.map((entry) => ({ kind: entry.from, text: entry.text }));
+      returning = isReturn(entries, now);
     } catch (err) {
       earlier = [{ kind: "error", text: `cannot read today's conversation: ${(err as Error).message}` }];
     }
@@ -160,11 +164,13 @@ export class Remex {
     } catch (err) {
       earlier.push({ kind: "error", text: `cannot read the current project: ${(err as Error).message}` });
     }
-    const remex = new Remex(host, startup, earlier, { history, saved });
+    const remex = new Remex(host, startup, earlier, { history, saved, returning });
     await remex.#restorePomodoro();
     return remex;
   }
 
+  /** Whether this start comes after time away from a day already open: it gets a welcome back (see isReturn). */
+  readonly #returning: boolean;
   /** The greeting that runs now, if any: a typed line waits for it. */
   #greeting: Promise<void> | null = null;
   /** Settles when every coach turn started so far has ended. */
@@ -175,9 +181,10 @@ export class Remex {
     host: Host,
     startup: Startup,
     lines: ChatLine[],
-    { history, saved }: { history: readonly string[]; saved: string | null },
+    { history, saved, returning }: { history: readonly string[]; saved: string | null; returning: boolean },
   ) {
     this.#host = host;
+    this.#returning = returning;
     this.#pomodoro = settingsOf(startup).pomodoro;
     const state = startState(startup, host.clock.now(), saved);
     this.#state = { ...state, lines: [...lines, ...state.lines], history };
@@ -266,9 +273,7 @@ export class Remex {
       const day = dayOf(at);
       const isNew = (await coach.dayStatus(day)) === "new";
       // On a day already open, only a start after time away gets a welcome back.
-      // A transcript that cannot be read gets none: the start showed the error.
-      const transcript = () => coach.transcript(day).catch(() => []);
-      if (!isNew && !(atStart && isReturn(await transcript(), at))) return;
+      if (!isNew && !(atStart && this.#returning)) return;
       const facts = await this.#factsBlock(day);
       if (isNew) {
         const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };
@@ -375,8 +380,7 @@ export class Remex {
         coach.transcript(day),
         this.#dayFacts(day, file),
       ]);
-      const talked = transcript.some((entry) => entry.from === "you");
-      return { day, summary: leftOpenSummary(entries, talked), dayFacts };
+      return { day, summary: leftOpenSummary(entries, talked(transcript)), dayFacts };
     } catch (err) {
       this.#add({ kind: "error", text: `cannot look for a day left open: ${(err as Error).message}` });
       return null;
