@@ -8,15 +8,15 @@ const where = { file: "/data/config.json", home: "/home/ada" };
 
 test("a valid file lists the projects in file order, with ~ expanded", () => {
   const text = `{"projects": [
-    {"name": "honk", "path": "~/code/honk"},
+    {"name": "honk", "path": "~/code/honk", "read": ["~/notes", "/srv/docs/"]},
     {"name": "other", "path": "/srv/other"}
   ]}`;
   expect(parseConfig(text, where)).toEqual({
     kind: "ok",
     config: {
       projects: [
-        { name: "honk", path: "/home/ada/code/honk" },
-        { name: "other", path: "/srv/other" },
+        { name: "honk", path: "/home/ada/code/honk", read: ["/home/ada/notes", "/srv/docs"] },
+        { name: "other", path: "/srv/other", read: [] },
       ],
       settings: DEFAULT_SETTINGS,
     },
@@ -39,7 +39,11 @@ test.each([
   ['{"projects": [{"name": "my\\tapp", "path": "/a"}]}', "project 'my\tapp' needs a name without spaces, such as 'my-app'"],
   ['{"projects": [{"name": 42, "path": "/a"}]}', "expected text in 'name' of project 1"],
   ['{"projects": [{"name": "honk", "path": ["/a"]}]}', "expected text in 'path' of project 'honk'"],
-  ['{"projects": [{"name": "honk", "path": "/a", "pat": "/b"}]}', "unknown key 'pat' in project 1: use 'name', 'path'"],
+  ['{"projects": [{"name": "honk", "path": "/a", "pat": "/b"}]}', "unknown key 'pat' in project 1: use 'name', 'path', 'read'"],
+  ['{"projects": [{"name": "honk", "path": "/a", "read": "/b"}]}', "expected a list of folders in 'read' of project 'honk', such as [\"~/code/honk-notes\"]"],
+  ['{"projects": [{"name": "honk", "path": "/a", "read": [""]}]}', "expected a folder in each entry of 'read' of project 'honk'"],
+  ['{"projects": [{"name": "honk", "path": "/a", "read": [3]}]}', "expected a folder in each entry of 'read' of project 'honk'"],
+  ['{"projects": [{"name": "honk", "path": "/a", "read": ["notes"]}]}', "project 'honk' needs a full folder in 'read', such as '~/notes': 'notes'"],
   ['{"projects": [], "coach": "opus"}', "expected an object in 'coach'"],
   ['{"projects": [], "coach": {"model": 4}}', "expected text in 'coach.model', such as 'sonnet'"],
   ['{"projects": [], "coach": {"model": " "}}', "expected text in 'coach.model', such as 'sonnet'"],
@@ -84,6 +88,29 @@ test("loadConfig says when the file is missing, and reads it when it is there", 
     kind: "ok",
     config: { projects: [], settings: { ...DEFAULT_SETTINGS, coach: { model: "opus", language: "en" } } },
   });
+});
+
+test("a folder in 'read' must exist and be a folder", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "remex-config-"));
+  const config = (read: string) => JSON.stringify({ projects: [{ name: "fowl", path: "/code/fowl", read: [dir, read] }] });
+  const file = join(dir, "config.json");
+
+  await writeFile(file, config(join(dir, "puzzles")));
+  expect(await loadConfig(dir, "/home/ada")).toEqual({
+    kind: "invalid",
+    file,
+    problem: `folder '${join(dir, "puzzles")}' in 'read' of project 'fowl' does not exist`,
+  });
+
+  await writeFile(file, config(file));
+  expect(await loadConfig(dir, "/home/ada")).toEqual({
+    kind: "invalid",
+    file,
+    problem: `'${file}' in 'read' of project 'fowl' is not a folder`,
+  });
+
+  await writeFile(file, config(dir));
+  expect((await loadConfig(dir, "/home/ada")).kind).toBe("ok");
 });
 
 test("each section has its own keys, and a key left out keeps its default", () => {
