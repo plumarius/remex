@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
-import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
+import { closeFactsBlock, leftOpenSummary, type MilestoneAtClose, type ProjectDay } from "./closeFacts.ts";
 import type { ProjectName } from "./config.ts";
+import type { MergedPr } from "./github.ts";
 import type { PomodoroEntry } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
@@ -17,10 +18,15 @@ const entry = (project: string, minutes: number, cut = false): PomodoroEntry => 
   minutes,
   cut,
 });
-const read = (merged: number, inMilestone: number, issuesClosed: number): ProjectDay => ({
+/** Merged pull requests: those of the milestone, then the others. */
+const prs = (ours: number[], others: number[] = []): MergedPr[] => [
+  ...ours.map((number) => ({ number, inMilestone: true })),
+  ...others.map((number) => ({ number, inMilestone: false })),
+];
+const read = (merged: readonly MergedPr[], issuesClosed: number): ProjectDay => ({
   kind: "read",
   milestone: { title: "Hosted honk" },
-  work: { ok: true, work: { merged, inMilestone, issuesClosed } },
+  work: { ok: true, work: { merged: merged.length, prs: merged, issuesClosed } },
 });
 
 test("the facts of a full day: focused time, the split by milestone, the issues, and the plan", () => {
@@ -29,8 +35,8 @@ test("the facts of a full day: focused time, the split by milestone, the issues,
     projects: [github("honk"), github("big")],
     entries: [entry("honk", 25), entry("honk", 25), entry("honk", 12, true), entry("honk", 25), entry("honk", 25), entry("honk", 38)],
     github: new Map([
-      [name("honk"), read(31, 4, 3)],
-      [name("big"), { kind: "read", milestone: "none", work: { ok: true, work: { merged: 1, inMilestone: 0, issuesClosed: 0 } } }],
+      [name("honk"), read(prs([12], [9, 14]), 3)],
+      [name("big"), { kind: "read", milestone: "none", work: { ok: true, work: { merged: 1, prs: prs([], [7]), issuesClosed: 0 } } }],
     ]),
     plan: "Finish the server login.",
     timer: IDLE,
@@ -39,8 +45,8 @@ test("the facts of a full day: focused time, the split by milestone, the issues,
     [
       "The day 2026-12-09, from 04:00 to 04:00 the next morning.",
       "Focused in total: 2h 30m in 6 pomodoros (1 cut).",
-      'honk | focused 2h 30m in 6 pomodoros (1 cut) | 31 pull requests merged: 4 for milestone "Hosted honk", 27 not | 3 issues of "Hosted honk" closed',
-      "big | no focused time | 1 pull request merged | no milestone",
+      'honk | focused 2h 30m in 6 pomodoros (1 cut) | 3 pull requests merged: 1 (#12) for milestone "Hosted honk", 2 (#9, #14) not | 3 issues of "Hosted honk" closed',
+      "big | no focused time | 1 pull request merged: #7 | no milestone",
       "The plan of the morning:",
       "Finish the server login.",
     ].join("\n"),
@@ -52,7 +58,7 @@ test("a day with nothing in it says so", () => {
     day: DAY,
     projects: [github("honk")],
     entries: [],
-    github: new Map([[name("honk"), read(0, 0, 0)]]),
+    github: new Map([[name("honk"), read([], 0)]]),
     plan: null,
     timer: IDLE,
   });
@@ -74,7 +80,7 @@ test("a failed read, a project without GitHub, and a milestone not known say so,
     github: new Map<ProjectName, ProjectDay>([
       [name("failed"), { kind: "read", milestone: { title: "M" }, work: { ok: false, error: "HTTP 502" } }],
       [name("local"), { kind: "no repo", note: "no GitHub origin" }],
-      [name("waiting"), { kind: "read", milestone: "unknown", work: { ok: true, work: { merged: 2, inMilestone: 0, issuesClosed: 0 } } }],
+      [name("waiting"), { kind: "read", milestone: "unknown", work: { ok: true, work: { merged: 2, prs: prs([], [601, 771]), issuesClosed: 0 } } }],
     ]),
     plan: null,
     timer: IDLE,
@@ -82,13 +88,26 @@ test("a failed read, a project without GitHub, and a milestone not known say so,
   expect(block.split("\n").slice(2, 5)).toEqual([
     "failed | no focused time | cannot read GitHub: HTTP 502",
     "local | focused 25m in 1 pomodoro | no GitHub facts: no GitHub origin",
-    "waiting | no focused time | 2 pull requests merged | milestone not known",
+    "waiting | no focused time | 2 pull requests merged: #601, #771 | milestone not known",
   ]);
 });
 
-test("more pull requests than one read counts: the split says of how many", () => {
-  const block = closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), read(130, 40, 0)]]), plan: null, timer: IDLE });
-  expect(block).toContain('130 pull requests merged: 40 for milestone "Hosted honk", 60 not (of the first 100)');
+test("more pull requests than one read lists: the line says how many it lists", () => {
+  const first = prs([1, 2], [3]);
+  const day = (milestone: MilestoneAtClose): ProjectDay => ({
+    kind: "read",
+    milestone,
+    work: { ok: true, work: { merged: 130, prs: first, issuesClosed: 0 } },
+  });
+  const block = (milestone: MilestoneAtClose) =>
+    closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), day(milestone)]]), plan: null, timer: IDLE });
+  expect(block({ title: "Hosted honk" })).toContain('130 pull requests merged, the first 3 of them: 2 (#1, #2) for milestone "Hosted honk", 1 (#3) not');
+  expect(block("none")).toContain("130 pull requests merged, the first 3 of them: #1, #2, #3 | no milestone");
+});
+
+test("a milestone with no pull requests of the day says 0", () => {
+  const block = closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), read(prs([], [5]), 0)]]), plan: null, timer: IDLE });
+  expect(block).toContain('1 pull request merged: 0 for milestone "Hosted honk", 1 (#5) not');
 });
 
 test("pomodoros of a project not in the config get their own line, and a running one is named", () => {
@@ -96,7 +115,7 @@ test("pomodoros of a project not in the config get their own line, and a running
     day: DAY,
     projects: [github("honk")],
     entries: [entry("honk", 25), entry("old", 25)],
-    github: new Map([[name("honk"), read(0, 0, 0)]]),
+    github: new Map([[name("honk"), read([], 0)]]),
     plan: null,
     timer: { kind: "work", number: 3, project: name("honk"), intention: "x", start: new Date(), end: new Date() },
   });
@@ -109,10 +128,10 @@ test("a failed read of the closed issues keeps the pull requests", () => {
   const day: ProjectDay = {
     kind: "read",
     milestone: { title: "Hosted honk" },
-    work: { ok: true, work: { merged: 2, inMilestone: 1, issuesClosed: { error: "HTTP 502" } } },
+    work: { ok: true, work: { merged: 2, prs: prs([4], [6]), issuesClosed: { error: "HTTP 502" } } },
   };
   const block = closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), day]]), plan: null, timer: IDLE });
-  expect(block).toContain('honk | no focused time | 2 pull requests merged: 1 for milestone "Hosted honk", 1 not | cannot read the closed issues of "Hosted honk": HTTP 502');
+  expect(block).toContain('honk | no focused time | 2 pull requests merged: 1 (#4) for milestone "Hosted honk", 1 (#6) not | cannot read the closed issues of "Hosted honk": HTTP 502');
 });
 
 test("the summary of a day left open", () => {
