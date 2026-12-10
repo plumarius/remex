@@ -3,7 +3,7 @@
 
 import type { Day } from "../shared/day.ts";
 import { type Checks, failedWorkflows, type MainCi, type OpenPulls, type Pull, type Read, type Run, type WorkflowRuns } from "./attention.ts";
-import { currentMilestone, type FactsResult, type Milestone } from "./facts.ts";
+import { currentMilestone, type FactsResult, type Milestone, type MilestoneIssues, type OpenIssue } from "./facts.ts";
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
 /** Runs `gh` with `args`. Passed in, so tests never call the real `gh`. */
@@ -61,9 +61,16 @@ function api(gh: Gh, path: string): Promise<Answer> {
  * One GraphQL query, parsed as JSON. The values go in as variables, never
  * into the query's text, so no text from GitHub or the user changes the query.
  */
-function graphql(gh: Gh, query: string, variables: Record<string, string>): Promise<Answer> {
-  const args = Object.entries(variables).flatMap(([name, value]) => ["-f", `${name}=${value}`]);
+function graphql(gh: Gh, query: string, variables: Record<string, string | number>): Promise<Answer> {
+  // -F sends a number as a number. Never a string: -F reads "@file" from disk.
+  const args = Object.entries(variables).flatMap(([name, value]) => [typeof value === "number" ? "-F" : "-f", `${name}=${value}`]);
   return parsed(gh(["api", "graphql", "-f", `query=${query}`, ...args]), "'gh api graphql'");
+}
+
+/** The GraphQL variables of a repo: "me/honk" is { owner: "me", name: "honk" }. */
+function ownerAndName(repo: RepoSlug): { owner: string; name: string } {
+  const [owner = "", name = ""] = repo.split("/");
+  return { owner, name };
 }
 
 async function parsed(call: ReturnType<Gh>, what: string): Promise<Answer> {
@@ -189,8 +196,7 @@ const PULLS_QUERY = `query($owner: String!, $name: String!) {
 
 /** The open pull requests of `repo`. */
 export async function readPulls(gh: Gh, repo: RepoSlug): Promise<Read<OpenPulls>> {
-  const [owner = "", name = ""] = repo.split("/");
-  const answer = await graphql(gh, PULLS_QUERY, { owner, name });
+  const answer = await graphql(gh, PULLS_QUERY, ownerAndName(repo));
   if (!answer.ok) return answer;
   const pulls = parsePulls(answer.data);
   if (pulls === null) return { ok: false, error: `unexpected pull requests from GitHub for '${repo}'` };
@@ -241,6 +247,70 @@ function parsePulls(data: unknown): OpenPulls | null {
   }
   mine.sort((a, b) => a.opened.getTime() - b.opened.getTime());
   return { mine, others: list.nodes.length - mine.length, unread: Math.max(0, list.totalCount - list.nodes.length) };
+}
+
+/** The most open issues of a milestone the coach sees, the oldest ones. */
+const MAX_ISSUES = 15;
+/** The most labels read per issue: the most one GraphQL page gives, so in practice all of them. */
+const MAX_LABELS = 100;
+
+/**
+ * The oldest open issues of one milestone. A milestone's issues hold no pull
+ * requests: GitHub keeps those apart. The repo and the milestone's number are
+ * GraphQL variables: no text goes into the query.
+ */
+const ISSUES_QUERY = `query($owner: String!, $name: String!, $milestone: Int!) {
+  repository(owner: $owner, name: $name) {
+    milestone(number: $milestone) {
+      title
+      issues(states: OPEN, first: ${MAX_ISSUES}, orderBy: { field: CREATED_AT, direction: ASC }) {
+        totalCount
+        nodes {
+          number title authorAssociation
+          labels(first: ${MAX_LABELS}, orderBy: { field: NAME, direction: ASC }) { nodes { name } }
+        }
+      }
+    }
+  }
+}`;
+
+/** The open issues of the milestone of `repo` with the number `milestone`. */
+export async function readMilestoneIssues(gh: Gh, repo: RepoSlug, milestone: number): Promise<Read<MilestoneIssues>> {
+  const answer = await graphql(gh, ISSUES_QUERY, { ...ownerAndName(repo), milestone });
+  if (!answer.ok) return answer;
+  const issues = parseIssues(answer.data);
+  if (issues === null) return { ok: false, error: `unexpected milestone issues from GitHub for '${repo}'` };
+  return { ok: true, value: issues };
+}
+
+/** The authors whose issue titles reach the coach: people with access to the repo. */
+const INSIDE: ReadonlySet<unknown> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+/** An issue in the GraphQL answer, as far as remex reads it. */
+type IssueNode = { number?: unknown; title?: unknown; authorAssociation?: unknown; labels?: { nodes?: unknown } } | null;
+
+/**
+ * The open issues of a GraphQL answer, or null when it is of another shape,
+ * such as a milestone that is gone. A stranger's title is dropped here.
+ */
+function parseIssues(data: unknown): MilestoneIssues | null {
+  const milestone = (data as { data?: { repository?: { milestone?: { title?: unknown; issues?: { totalCount?: unknown; nodes?: unknown } } | null } } })
+    ?.data?.repository?.milestone;
+  const list = milestone?.issues;
+  if (typeof milestone?.title !== "string" || typeof list?.totalCount !== "number" || !Array.isArray(list.nodes)) return null;
+  const oldest: OpenIssue[] = [];
+  for (const issue of list.nodes as IssueNode[]) {
+    const labels = issue?.labels?.nodes;
+    if (typeof issue?.number !== "number" || typeof issue.title !== "string" || !Array.isArray(labels)) return null;
+    const names: unknown[] = labels.map((label: { name?: unknown } | null) => label?.name);
+    if (!names.every((name): name is string => typeof name === "string")) return null;
+    oldest.push(
+      INSIDE.has(issue.authorAssociation)
+        ? { author: "inside", number: issue.number, title: issue.title, labels: names }
+        : { author: "outside", number: issue.number, labels: names },
+    );
+  }
+  return { title: milestone.title, oldest, total: list.totalCount };
 }
 
 /** The milestones of a GitHub API answer, or null when it is not a list of milestones. */

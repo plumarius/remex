@@ -1,11 +1,11 @@
 // A Host for tests: a fixed clock, GitHub facts from a table, and a coach that
 // says back what it got.
 
-import type { Attention } from "./attention.ts";
+import type { Attention, Read } from "./attention.ts";
 import type { TranscriptEntry } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import type { DayStatus } from "./files.ts";
-import type { FactsResult } from "./facts.ts";
+import type { FactsResult, MilestoneIssues } from "./facts.ts";
 import type { DayWorkResult } from "./github.ts";
 import type { PomodoroEntry, Timer } from "./pomodoro.ts";
 import type { Running } from "./pomodoroStore.ts";
@@ -33,6 +33,8 @@ export function testHost(
   running: Running | null;
   notifications: { title: string; body: string }[];
   attention: Record<string, Attention>;
+  issues: Record<string, Read<MilestoneIssues>>;
+  issueCalls: { repo: string; milestone: number }[];
   dayWork: Record<string, DayWorkResult>;
   dayWorkCalls: { repo: string; milestone: number | null; from: Date; to: Date }[];
   fileTexts: Record<string, string>;
@@ -66,6 +68,13 @@ export function testHost(
     attention: {} as Record<string, Attention>,
     readMainCi: async (repo: string) => (host.attention[repo] ?? QUIET).ci,
     readPulls: async (repo: string) => (host.attention[repo] ?? QUIET).pulls,
+    /** What readMilestoneIssues answers, by repo, and each call it got. */
+    issues: {} as Record<string, Read<MilestoneIssues>>,
+    issueCalls: [] as { repo: string; milestone: number }[],
+    readMilestoneIssues: async (repo: string, milestone: number) => {
+      host.issueCalls.push({ repo, milestone });
+      return host.issues[repo] ?? { ok: false as const, error: `no issues for '${repo}'` };
+    },
     /** What readDayWork answers, by repo, and each call it got. */
     dayWork: {} as Record<string, DayWorkResult>,
     dayWorkCalls: [] as { repo: string; milestone: number | null; from: Date; to: Date }[],

@@ -6,20 +6,33 @@
 import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
 import type { Attention, MainCi, OpenPulls, Read } from "./attention.ts";
-import { ageLine, dueLine, type FactsState, plural, progressLine } from "./facts.ts";
+import { ageLine, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
 
 /** One turn of the coach. */
 export type Message =
-  /** A line the user typed. */
-  | { kind: "you"; text: string; at: Date; facts: string }
+  /**
+   * A line the user typed. `issues` is the current project's list from
+   * issuesList when it differs from the list the coach got last, such as
+   * after a switch to another project; otherwise null.
+   */
+  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null }
   /**
    * The first start of remex on a day: the coach speaks first. `lastDay` is
-   * the newest day file before it, such as "days/2026-12-08.md".
+   * the newest day file before it, such as "days/2026-12-08.md". `issues` is
+   * the current project's list from issuesList.
    */
-  | { kind: "opening"; at: Date; facts: string; lastDay: string | null; destination: Destination; leftOpen: LeftOpen | null }
+  | {
+      kind: "opening";
+      at: Date;
+      facts: string;
+      issues: string | null;
+      lastDay: string | null;
+      destination: Destination;
+      leftOpen: LeftOpen | null;
+    }
   /** A later start on the same day. */
   | { kind: "welcome back"; at: Date; facts: string }
   /**
@@ -137,6 +150,33 @@ function couldNotRead(what: string, error: string): string {
   return status === undefined ? `${what}: could not read` : `${what}: could not read (${status})`;
 }
 
+/**
+ * The open issues of a project's current milestone, oldest first, one line
+ * each. Only an issue by someone with access to the repo shows its title:
+ *
+ *   honk, milestone "Hosted honk", open issues (2 of 34, oldest first):
+ *     #31 "Tell the coach when CI on main fails" [ready-for-agent]
+ *     #40 (opened by someone outside the repo) [needs-triage]
+ *
+ * Null when there is nothing to list: the project has no milestone, or no
+ * repo on GitHub, or was not read yet.
+ */
+export function issuesList(project: ProjectName, read: Read<MilestoneIssues | null> | undefined): string | null {
+  if (read === undefined) return null;
+  if (!read.ok) return `${project}, ${couldNotRead("open issues of the milestone", read.error)}`;
+  if (read.value === null) return null;
+  const { title, oldest, total } = read.value;
+  // The title is text from GitHub: JSON quotes it, so it reads as data.
+  const milestone = `${project}, milestone ${JSON.stringify(title)}`;
+  if (total === 0) return `${milestone}: no open issues`;
+  const lines = oldest.map((issue) => {
+    const what = issue.author === "inside" ? JSON.stringify(issue.title) : "(opened by someone outside the repo)";
+    const labels = issue.labels.length === 0 ? "" : ` [${issue.labels.join(", ")}]`;
+    return `  #${issue.number} ${what}${labels}`;
+  });
+  return [`${milestone}, open issues (${oldest.length} of ${total}, oldest first):`, ...lines].join("\n");
+}
+
 /** "7 days: 3h 10m | last pomodoro: yesterday", from the pomodoro record. */
 function focusFacts(read: ReadonlyMap<ProjectName, RecentFocus> | null, project: ProjectName, today: Day): string[] {
   if (read === null) return ["pomodoros: could not read"];
@@ -183,7 +223,7 @@ export function promptFor(message: Message): string {
   const facts = `Facts from remex:\n${message.facts}`;
   switch (message.kind) {
     case "you":
-      return `${facts}\n\n${time} ${message.text}`;
+      return [facts, ...issuesPart(message.issues), `${time} ${message.text}`].join("\n\n");
     case "opening": {
       const day = dayOf(message.at);
       const { destination } = message;
@@ -197,6 +237,7 @@ export function promptFor(message: Message): string {
       return [
         `${time} remex started. This is the first start of the day ${day}.`,
         facts,
+        ...issuesPart(message.issues),
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
         "Then say 2 to 4 sentences: one concrete fact about the current project, one line for each other project, and one question: what does the developer want done by the end of today?",
@@ -230,6 +271,11 @@ export function promptFor(message: Message): string {
     default:
       return message satisfies never;
   }
+}
+
+/** The list of open issues as a part of a prompt, right after the facts: none when null. */
+function issuesPart(issues: string | null): string[] {
+  return issues === null ? [] : [issues];
 }
 
 /** The offer to close a day left open, which comes before today's opening. */

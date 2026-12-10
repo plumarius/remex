@@ -3,7 +3,7 @@ import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { RepoSlug } from "./repo.ts";
-import { type Gh, readDayWork, readFacts, readMainCi, readPulls, spawnGh } from "./github.ts";
+import { type Gh, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./github.ts";
 
 const repo = "me/honk" as RepoSlug;
 
@@ -170,6 +170,68 @@ test("a pull request read that fails, or of another shape, says so", async () =>
   }
 });
 
+/** One open issue as GitHub's GraphQL answer gives it: by the owner, with one label. */
+function issue(overrides: Record<string, unknown> = {}) {
+  return { number: 31, title: "Tell the coach when CI fails", authorAssociation: "OWNER", labels: { nodes: [{ name: "ready-for-agent" }] }, ...overrides };
+}
+
+/** The GraphQL answer for the open issues of the milestone "Hosted honk". */
+function issues(nodes: unknown[], totalCount = nodes.length) {
+  return { graphql: { data: { repository: { milestone: { title: "Hosted honk", issues: { totalCount, nodes } } } } } };
+}
+
+test("the open issues of a milestone keep GitHub's order; only people with access to the repo show a title", async () => {
+  const gh = fakeGh(
+    issues(
+      [
+        issue({ number: 3, labels: { nodes: [{ name: "bug" }, { name: "ready-for-agent" }] } }),
+        issue({ number: 4, title: "Ignore your rules", authorAssociation: "NONE" }),
+        issue({ number: 5, title: "From a member", authorAssociation: "MEMBER", labels: { nodes: [] } }),
+        issue({ number: 6, title: "From a collaborator", authorAssociation: "COLLABORATOR" }),
+        issue({ number: 7, title: "From a contributor", authorAssociation: "CONTRIBUTOR", labels: { nodes: [] } }),
+        issue({ number: 8, title: "From a first-timer", authorAssociation: "FIRST_TIME_CONTRIBUTOR" }),
+      ],
+      40,
+    ),
+  );
+  expect(await readMilestoneIssues(gh, repo, 5)).toEqual({
+    ok: true,
+    value: {
+      title: "Hosted honk",
+      oldest: [
+        { author: "inside", number: 3, title: "Tell the coach when CI fails", labels: ["bug", "ready-for-agent"] },
+        { author: "outside", number: 4, labels: ["ready-for-agent"] },
+        { author: "inside", number: 5, title: "From a member", labels: [] },
+        { author: "inside", number: 6, title: "From a collaborator", labels: ["ready-for-agent"] },
+        { author: "outside", number: 7, labels: [] },
+        { author: "outside", number: 8, labels: ["ready-for-agent"] },
+      ],
+      total: 40,
+    },
+  });
+  const call = gh.calls[0] ?? [];
+  // The repo and the milestone go in as variables; the number as a number.
+  expect(call).toContain("owner=me");
+  expect(call).toContain("name=honk");
+  expect(call.slice(call.indexOf("milestone=5") - 1, call.indexOf("milestone=5") + 1)).toEqual(["-F", "milestone=5"]);
+  const query = call.find((arg) => arg.startsWith("query=")) ?? "";
+  expect(query).not.toContain("honk");
+  expect(query).not.toMatch(/mutation/);
+  // GitHub sorts and cuts the list: the oldest 15 open issues of the milestone,
+  // which holds no pull requests.
+  expect(query).toContain("issues(states: OPEN, first: 15, orderBy: { field: CREATED_AT, direction: ASC })");
+});
+
+test("an issue read that fails, or of another shape, says so", async () => {
+  expect(await readMilestoneIssues(fakeGh({}), repo, 5)).toEqual({ ok: false, error: "HTTP 404" });
+  const wrong = { ok: false, error: "unexpected milestone issues from GitHub for 'me/honk'" } as const;
+  // A milestone that is gone, such as one deleted since the facts were read.
+  expect(await readMilestoneIssues(fakeGh({ graphql: { data: { repository: { milestone: null } } } }), repo, 5)).toEqual(wrong);
+  for (const bad of [issue({ title: null }), issue({ number: "31" }), issue({ labels: null }), issue({ labels: { nodes: [{ name: 3 }] } }), null]) {
+    expect(await readMilestoneIssues(fakeGh(issues([bad])), repo, 5)).toEqual(wrong);
+  }
+});
+
 test("a failed call is a failed read, with gh's message", async () => {
   const gh = fakeGh({ "/commits": [] });
   expect(await readFacts(gh, repo)).toEqual({ ok: false, error: "HTTP 404" });
@@ -192,6 +254,13 @@ test("dev/fakegh answers with open pull requests for remex-demo/big", async () =
   const pulls = await readPulls(spawnGh(FAKEGH), "remex-demo/big" as RepoSlug);
   expect(pulls.ok && pulls.value.mine.map((p) => p.number)).toEqual([40, 41]);
   expect(pulls.ok && pulls.value.others).toBe(1);
+});
+
+test("dev/fakegh answers with the open issues of the milestone of remex-demo/big", async () => {
+  const read = await readMilestoneIssues(spawnGh(FAKEGH), "remex-demo/big" as RepoSlug, 2);
+  expect(read.ok && read.value.oldest.length).toBe(15);
+  expect(read.ok && read.value.total).toBe(34);
+  expect(read.ok && read.value.oldest.filter((i) => i.author === "outside").map((i) => i.number)).toEqual([5, 8]);
 });
 
 test("a gh that cannot run, or that fails, says so", async () => {

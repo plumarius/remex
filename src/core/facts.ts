@@ -78,6 +78,25 @@ export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
+/** The open issues of a milestone: the oldest few, and how many there are in all. */
+export interface MilestoneIssues {
+  /** The milestone's title. */
+  title: string;
+  /** The oldest open issues, oldest first. */
+  oldest: OpenIssue[];
+  /** All the open issues of the milestone. */
+  total: number;
+}
+
+/**
+ * An open issue. Its title is text from GitHub, so only an issue by someone
+ * with access to the repo carries it: a stranger's title never reaches the coach.
+ */
+export type OpenIssue =
+  /** By the repo's owner, a member of its organization, or a collaborator. */
+  | { author: "inside"; number: number; title: string; labels: string[] }
+  | { author: "outside"; number: number; labels: string[] };
+
 /** One read of a project's facts from GitHub. */
 export type FactsResult = { ok: true; facts: Facts } | { ok: false; error: string };
 
