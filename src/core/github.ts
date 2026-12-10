@@ -1,11 +1,11 @@
 // Reads GitHub through the `gh` CLI, with the user's own login. Every call is
-// a read, but createMilestone: remex writes to GitHub only when the developer
-// types /create (docs/adr/0001-coach-proposes-remex-creates.md).
+// a read, but createMilestone and createIssue: remex writes to GitHub only
+// when the developer types /create (docs/adr/0001-coach-proposes-remex-creates.md).
 
 import type { Day } from "../shared/day.ts";
 import { type Checks, failedWorkflows, type MainCi, type OpenPulls, type Pull, type Read, type Run, type WorkflowRuns } from "./attention.ts";
-import { currentMilestone, type FactsResult, type Milestone, type MilestoneIssues, type OpenIssue } from "./facts.ts";
-import type { NewMilestone } from "./proposal.ts";
+import type { FactsResult, Milestone, MilestoneIssues, OpenIssue } from "./facts.ts";
+import type { NewIssue, NewMilestone } from "./proposal.ts";
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
 /** Runs `gh` with `args`. Passed in, so tests never call the real `gh`. */
@@ -100,7 +100,7 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
   const parsed = parseMilestones(milestones.data);
   if (parsed === null) return { ok: false, error: `unexpected milestones from GitHub for '${repo}'` };
   const lastChange = commits.ok ? parseLastChange(commits.data) : null;
-  return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange } };
+  return { ok: true, facts: { openMilestones: parsed.sort((a, b) => a.number - b.number), lastChange } };
 }
 
 /**
@@ -319,18 +319,31 @@ function parseIssues(data: unknown): MilestoneIssues | null {
  * Creates a milestone in `repo`, and gives its number. The values go in as
  * fields, never into the path.
  */
-export async function createMilestone(gh: Gh, repo: RepoSlug, { title, description, due }: NewMilestone): Promise<Read<number>> {
-  const path = `repos/${repo}/milestones`;
+export function createMilestone(gh: Gh, repo: RepoSlug, { title, description, due }: NewMilestone): Promise<Read<number>> {
   // GitHub keeps only the day of a due time, as it falls in a time zone of
   // its own. Noon UTC is the same day from UTC-11 to UTC+11, so the
   // milestone keeps the day as written.
-  const fields = { title, description, ...(due === null ? {} : { due_on: `${due}T12:00:00Z` }) };
-  // -f sends the value as text. Never -F: it reads "@file" from disk.
-  const args = Object.entries(fields).flatMap(([name, value]) => ["-f", `${name}=${value}`]);
+  return post(gh, repo, { what: "milestone", fields: { title, description, ...(due === null ? {} : { due_on: `${due}T12:00:00Z` }) } });
+}
+
+/** Creates an issue in `repo`, in the milestone with the number `milestone` if any, and gives its number. */
+export function createIssue(gh: Gh, repo: RepoSlug, { title, body, milestone }: NewIssue): Promise<Read<number>> {
+  return post(gh, repo, { what: "issue", fields: { title, body, ...(milestone === null ? {} : { milestone }) } });
+}
+
+/** One POST that creates a `what` in `repo` from `fields`, and gives the number GitHub gave it. */
+async function post(
+  gh: Gh,
+  repo: RepoSlug,
+  { what, fields }: { what: "milestone" | "issue"; fields: Record<string, string | number> },
+): Promise<Read<number>> {
+  const path = `repos/${repo}/${what}s`;
+  // -f sends text, and -F a number as a number. Never -F with text: it reads "@file" from disk.
+  const args = Object.entries(fields).flatMap(([name, value]) => [typeof value === "number" ? "-F" : "-f", `${name}=${value}`]);
   const answer = await parsed(gh(["api", path, "--method", "POST", ...args]), `'gh api ${path}'`);
   if (!answer.ok) return answer;
   const number = (answer.data as { number?: unknown } | null)?.number;
-  if (typeof number !== "number") return { ok: false, error: `unexpected answer from GitHub for the new milestone in '${repo}'` };
+  if (typeof number !== "number") return { ok: false, error: `unexpected answer from GitHub for the new ${what} in '${repo}'` };
   return { ok: true, value: number };
 }
 

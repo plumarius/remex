@@ -61,7 +61,7 @@ test("the age of the last change counts remex days", () => {
 });
 
 describe("a read of the facts", () => {
-  const facts = { milestone: null, lastChange: null };
+  const facts = { openMilestones: [], lastChange: null };
   const at = new Date(2026, 11, 9, 10, 40);
   const later = new Date(2026, 11, 9, 10, 50);
 

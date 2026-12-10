@@ -604,7 +604,14 @@ test("/close uses the current milestone of the facts", async () => {
   const host = testHost({
     "me/honk": {
       ok: true,
-      facts: { milestone: { number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }, lastChange: null },
+      // #5 is current: it has a due date, and #4 has none.
+      facts: {
+        openMilestones: [
+          { number: 4, title: "Later", due: null, open: 9, closed: 0 },
+          { number: 5, title: "Hosted honk", due: "2027-01-08" as Day, open: 3, closed: 1 },
+        ],
+        lastChange: null,
+      },
     },
   });
   host.statuses = { ...OPEN };
@@ -921,10 +928,10 @@ test("the opening offers the destination of the current project, not of the firs
 });
 
 /** Facts whose current milestone is number 2, `title`. */
-const withMilestone = (title: string): FactsResult => ({
-  ok: true,
-  facts: { milestone: { number: 2, title, due: null, open: 1, closed: 0 }, lastChange: null },
-});
+const withMilestone = (title: string): FactsResult => {
+  const milestone = { number: 2, title, due: null, open: 1, closed: 0 };
+  return { ok: true, facts: { openMilestones: [milestone], lastChange: null } };
+};
 
 /** A list of one open issue in the milestone `title`. */
 const oneIssue = (title: string, issue: string): Read<MilestoneIssues> => ({
@@ -1018,7 +1025,7 @@ test("a list that fails to read fails on its own; once a refresh reads it, the n
   };
   await remex.open();
   expect(issuesOf(host.messages[0])).toBe("honk, open issues of the milestone: could not read (HTTP 502)");
-  expect(host.messages[0]?.facts).toContain('honk | milestone "Hosted honk"');
+  expect(host.messages[0]?.facts).toContain('honk | milestone #2 "Hosted honk"');
   remex.submit("hi");
   await settle();
 
@@ -1074,7 +1081,7 @@ test("when the facts cannot be read, the list fails too: no older milestone stan
 });
 
 test("a project with no milestone has no list; after a restart on a day already open, the first message carries it", async () => {
-  const host = testHost({ "me/honk": { ok: true, facts: { milestone: null, lastChange: null } } });
+  const host = testHost({ "me/honk": { ok: true, facts: { openMilestones: [], lastChange: null } } });
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.open();
   expect(host.issueCalls).toEqual([]);
@@ -1161,7 +1168,7 @@ test("/create creates what was shown, removes the file, reads the facts again, a
   ] as never);
   expect(host.proposalFiles).toEqual({});
   expect(reads).toBe(1);
-  expect(remex.snapshot().facts.get("honk" as ProjectName)).toMatchObject({ kind: "known", facts: { milestone: { title: "v0.2" } } });
+  expect(remex.snapshot().facts.get("honk" as ProjectName)).toMatchObject({ kind: "known", facts: { openMilestones: [{ title: "v0.2" }] } });
   expect(notes(remex).at(-1)).toBe('Created in me/honk: milestone #101 "v0.2" and milestone #102 "v0.3".');
   // /create never reaches the coach: only the next typed line does, with the news.
   expect(host.messages.length).toBe(1);
@@ -1352,4 +1359,102 @@ test("each created item leaves the file at once, so a quit during a slow /create
   await idle();
   expect(host.created.map((c) => c.milestone.title)).toEqual(["a"]);
   expect(JSON.parse(host.proposalFiles.honk ?? "").items.map((item: { title: string }) => item.title)).toEqual(["b", "c"]);
+});
+
+/** A proposal file of the milestone "v0.2", with the id m1, and the issues with `titles` in it. */
+const issuesIn = (...titles: string[]) =>
+  JSON.stringify({
+    items: [
+      { kind: "milestone", id: "m1", title: "v0.2" },
+      ...titles.map((title) => ({ kind: "issue", title, body: `About ${title}.`, milestone: { new: "m1" } })),
+    ],
+  });
+
+test("/create makes the milestone first, then its issues in its number, and the coach hears every number", async () => {
+  const { host, remex, writes } = await startWithCoachWriting();
+  writes.file = issuesIn("a", "b");
+  remex.submit("plan it");
+  await idle();
+  expect(notes(remex)).toEqual([
+    "Create in me/honk:\n  milestone  v0.2\n  issue      a  (in v0.2)\n             About a.\n  issue      b  (in v0.2)\n             About b.\n/create to create all 3, /drop to drop them",
+  ]);
+  remex.submit("/create");
+  await idle();
+  expect(host.created.map((c) => c.milestone.title)).toEqual(["v0.2"]);
+  expect(host.createdIssues).toEqual([
+    { repo: "me/honk", issue: { kind: "issue", title: "a", body: "About a.", milestone: 101 } },
+    { repo: "me/honk", issue: { kind: "issue", title: "b", body: "About b.", milestone: 101 } },
+  ] as never);
+  expect(host.proposalFiles).toEqual({});
+  remex.submit("done");
+  await idle();
+  expect(host.news[1]).toEqual(['The developer typed /create: remex created milestone #101 "v0.2", issue #201 "a" and issue #202 "b" in me/honk.']);
+});
+
+test("after a /create that stopped at an issue, the issues left point at the new milestone's number", async () => {
+  const { host, remex, writes } = await startWithCoachWriting();
+  writes.file = issuesIn("a", "b");
+  remex.submit("plan it");
+  await idle();
+  host.createFails.add("a");
+  remex.submit("/create");
+  await idle();
+  expect(JSON.parse(host.proposalFiles.honk ?? "").items).toEqual([
+    { kind: "issue", title: "a", body: "About a.", milestone: { number: 101 } },
+    { kind: "issue", title: "b", body: "About b.", milestone: { number: 101 } },
+  ]);
+  // The facts do not hold #101 yet, and the next /create still tries the rest.
+  host.createFails.clear();
+  remex.submit("/create");
+  await idle();
+  expect(host.createdIssues.map(({ issue }) => issue.milestone)).toEqual([101, 101]);
+  expect(host.created).toHaveLength(1);
+  expect(host.proposalFiles).toEqual({});
+});
+
+test("an issue in an open milestone, by number, is checked against the facts", async () => {
+  const { host, remex, writes } = await startWithCoachWriting();
+  const inNumber = (number: number) => JSON.stringify({ items: [{ kind: "issue", title: "a", milestone: { number } }] });
+  // No facts read yet: remex cannot check the number.
+  writes.file = inNumber(2);
+  remex.submit("plan it");
+  await idle();
+  expect(notes(remex)).toEqual([]);
+  remex.submit("/create");
+  await idle();
+  expect(notes(remex).at(-1)).toBe(
+    "remex cannot check the proposal for honk, so nothing was created: item 1 is in milestone #2, but remex could not read the open milestones of me/honk",
+  );
+  // Once the facts are read, the same file is good, and shows. The coach was never told to fix it.
+  host.readFacts = async () => withMilestone("Hosted honk");
+  await remex.refreshFacts();
+  remex.submit("and now?");
+  await idle();
+  expect(host.news[1]).toEqual([]);
+  expect(notes(remex).slice(1)).toEqual(['Create in me/honk:\n  issue      a  (in #2 "Hosted honk")\n/create to create it, /drop to drop it']);
+  writes.file = inNumber(7);
+  remex.submit("another");
+  await idle();
+  remex.submit("well?");
+  await idle();
+  expect(host.news[3]).toEqual(["The proposal for honk has an error: item 1 is in milestone #7, which is not an open milestone of me/honk."]);
+  remex.submit("/create");
+  await idle();
+  expect(host.createdIssues).toEqual([]);
+});
+
+test("once the milestone is created, the issues left in the file point at its number, before GitHub answers for them", async () => {
+  const { host, remex, writes } = await startWithCoachWriting();
+  writes.file = issuesIn("a", "b");
+  remex.submit("plan it");
+  await idle();
+  // GitHub never answers for the first issue: a quit now leaves the file as it is.
+  host.createIssue = () => new Promise(() => {});
+  remex.submit("/create");
+  await idle();
+  expect(host.created.map((c) => c.milestone.title)).toEqual(["v0.2"]);
+  expect(JSON.parse(host.proposalFiles.honk ?? "").items).toEqual([
+    { kind: "issue", title: "a", body: "About a.", milestone: { number: 101 } },
+    { kind: "issue", title: "b", body: "About b.", milestone: { number: 101 } },
+  ]);
 });

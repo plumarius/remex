@@ -6,7 +6,7 @@
 import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
 import type { Attention, LocalWork, MainCi, OpenPulls, Read } from "./attention.ts";
-import { ageLine, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
+import { ageLine, currentMilestone, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
@@ -64,7 +64,7 @@ export interface Destination {
  * What needs attention goes on lines under its project's line:
  *
  *   current project: honk
- *   honk | milestone "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
+ *   honk | milestone #5 "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
  *     main: "ci" failed today at 14:05
  *     PR #25 "chore: release 0.4.0" | opened 3 days ago | checks pass
  *     PR #33 "feat: export as CSV" | opened today | draft | checks fail | conflicts
@@ -216,11 +216,13 @@ function projectFacts({ repo }: ProjectView, state: FactsState | undefined, toda
   if (repo.kind !== "github") return [`no facts: ${repoNote(repo)}`];
   if (state === undefined || state.kind === "reading") return ["facts not read yet"];
   if (state.kind === "failed") return ["cannot read GitHub"];
-  const { milestone, lastChange } = state.facts;
+  const { openMilestones, lastChange } = state.facts;
+  const milestone = currentMilestone(openMilestones);
   const parts = milestone
     ? [
         // The title is text from GitHub: JSON quotes it, so it reads as data.
-        `milestone ${JSON.stringify(milestone.title)}`,
+        // The number lets the coach propose an issue in it.
+        `milestone #${milestone.number} ${JSON.stringify(milestone.title)}`,
         dueLine(milestone.due, today),
         progressLine(milestone),
       ]

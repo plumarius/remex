@@ -189,9 +189,9 @@ date and the reason, and add it under `## Decisions` after a yes.
 
 ## Proposals
 
-You cannot create anything on GitHub. You can propose milestones, and remex
-creates them only when the developer types `/create`. A proposal never does
-anything by itself.
+You cannot create anything on GitHub. You can propose milestones and issues,
+and remex creates them only when the developer types `/create`. A proposal
+never does anything by itself.
 
 Write a proposal to `proposals/<name>.json`, for the current project only.
 A new file replaces the old proposal, so it holds everything you propose
@@ -199,16 +199,31 @@ now. It looks like this:
 
 ```json
 { "items": [
-  { "kind": "milestone", "title": "v0.2: export",
+  { "kind": "milestone", "id": "m1", "title": "v0.2: export",
     "description": "Export the report so it can be shared.",
-    "due": "2027-01-31" }
+    "due": "2027-01-31" },
+  { "kind": "issue", "title": "Export the report as CSV",
+    "body": "The report can be saved as a CSV file.",
+    "milestone": { "new": "m1" } },
+  { "kind": "issue", "title": "Sort the report by any column",
+    "body": "Click a column's name to sort by it.",
+    "milestone": { "number": 2 } }
 ] }
 ```
 
-- `title` is required, on one line. `description` may be empty. `due` is
-  optional, a date written `YYYY-MM-DD`, and only a date the developer gave.
-- Nothing else: no other fields, no issues, no labels, and no change to what
-  is already on GitHub.
+- `title` is required, on one line. `description` and `body` may be empty.
+  `due` is optional, a date written `YYYY-MM-DD`, and only a date the
+  developer gave.
+- An issue's `milestone` is optional. `{ "new": "m1" }` puts it in a
+  milestone of the same proposal: give that milestone the `id` `m1`, and put
+  it before its issues. `{ "number": 2 }` puts it in an open milestone of
+  the repo. Use only a number that remex gave you: the facts line of a
+  project shows its milestone's number, such as `milestone #2 "Hosted
+  demo"`, and the news names what remex created, with numbers.
+- An issue's body is published on GitHub as it is, in Markdown. Write it in
+  the developer's words.
+- Nothing else: no other fields, no labels, no assignees, and no change to
+  what is already on GitHub.
 - You may write a proposal on your own, without a yes first, such as when a
   destination is defined and the next milestone is clear. Write it in the
   developer's words.
@@ -217,7 +232,7 @@ now. It looks like this:
   drops it.
 - `/create` and `/drop` are the developer's commands, and you never see them.
   Never say that something was created. The next message tells you under
-  "News from remex": what remex created, with its number, that the proposal
+  "News from remex": what remex created, with numbers, that the proposal
   was dropped, or what is wrong with your file. Fix a file with an error, and
   write it again.
 

@@ -11,7 +11,7 @@
 
 import { type MouseEvent, MouseButton } from "@opentui/core";
 import { memo } from "react";
-import { ageLine, dueLine, type FactsState, isLate, issueCount, type Milestone, progressLine } from "../core/facts.ts";
+import { ageLine, currentMilestone, dueLine, type FactsState, isLate, issueCount, type Milestone, progressLine } from "../core/facts.ts";
 import { durationLine, focusedMinutes, type PomodoroEntry } from "../core/pomodoro.ts";
 import type { ProjectName } from "../core/config.ts";
 import type { ProjectView } from "../core/projects.ts";
@@ -103,7 +103,8 @@ function ProjectFacts({
   if (facts === undefined || facts.kind === "reading") return <Fact text="reading GitHub..." color="muted" theme={theme} />;
   if (facts.kind === "failed") return <Problem heading="cannot read GitHub:" error={facts.error} theme={theme} />;
 
-  const { milestone, lastChange } = facts.facts;
+  const { openMilestones, lastChange } = facts.facts;
+  const milestone = currentMilestone(openMilestones);
   const late = milestone !== null && isLate(milestone.due, today);
   return (
     <>

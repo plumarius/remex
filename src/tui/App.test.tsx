@@ -113,7 +113,7 @@ test("a config with a problem shows one error line that names the file", async (
 const facts = (milestone: Partial<Milestone> | null, lastChange: Date) => ({
   ok: true as const,
   facts: {
-    milestone: milestone && { number: 1, title: "Hosted honk", due: null, open: 34, closed: 11, ...milestone },
+    openMilestones: milestone === null ? [] : [{ number: 1, title: "Hosted honk", due: null, open: 34, closed: 11, ...milestone }],
     lastChange,
   },
 });

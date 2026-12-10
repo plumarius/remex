@@ -20,8 +20,11 @@ export interface Milestone {
 
 /** What remex knows about one project's repo at one moment. */
 export interface Facts {
-  /** The open milestone with the nearest due date, or null when there is none. */
-  milestone: Milestone | null;
+  /**
+   * Every open milestone, by number: a proposed issue may name one of them.
+   * currentMilestone() picks the one the developer works toward.
+   */
+  openMilestones: readonly Milestone[];
   /** When the newest commit on the default branch was made, or null for an empty repo. */
   lastChange: Date | null;
 }

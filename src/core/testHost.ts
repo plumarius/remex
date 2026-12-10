@@ -9,7 +9,7 @@ import type { FactsResult, MilestoneIssues } from "./facts.ts";
 import type { DayWorkResult } from "./github.ts";
 import type { PomodoroEntry, Timer } from "./pomodoro.ts";
 import type { Running } from "./pomodoroStore.ts";
-import { type NewMilestone, type Proposal, proposalFileText } from "./proposal.ts";
+import { type NewIssue, type NewMilestone, type Proposal, proposalFileText } from "./proposal.ts";
 import type { Host } from "./remex.ts";
 import { type Day, dayOf } from "../shared/day.ts";
 
@@ -48,6 +48,7 @@ export function testHost(
   savedCurrent: string | null;
   proposalFiles: Record<string, string>;
   created: { repo: string; milestone: NewMilestone }[];
+  createdIssues: { repo: string; issue: NewIssue }[];
   createFails: Set<string>;
 } {
   const host = {
@@ -110,12 +111,19 @@ export function testHost(
     },
     /** Each milestone createMilestone made, in order: the first gets number 101. */
     created: [] as { repo: string; milestone: NewMilestone }[],
-    /** The titles of milestones that createMilestone fails to make, with HTTP 422. */
+    /** Each issue createIssue made, in order: the first gets number 201. */
+    createdIssues: [] as { repo: string; issue: NewIssue }[],
+    /** The titles of milestones and issues that createMilestone and createIssue fail to make, with HTTP 422. */
     createFails: new Set<string>(),
     createMilestone: async (repo: string, milestone: NewMilestone) => {
       if (host.createFails.has(milestone.title)) return { ok: false as const, error: "gh: Validation Failed (HTTP 422)" };
       host.created.push({ repo, milestone });
       return { ok: true as const, value: 100 + host.created.length };
+    },
+    createIssue: async (repo: string, issue: NewIssue) => {
+      if (host.createFails.has(issue.title)) return { ok: false as const, error: "gh: Validation Failed (HTTP 422)" };
+      host.createdIssues.push({ repo, issue });
+      return { ok: true as const, value: 200 + host.createdIssues.length };
     },
     /** What coach.readFile() reads, by path, such as "days/2026-12-09.md". */
     fileTexts: {} as Record<string, string>,
