@@ -30,6 +30,27 @@ tmux send-keys -t check 'hello' Enter
 tmux capture-pane -t check -p
 ```
 
+### GitHub
+
+remex reads GitHub through `gh`. Live checks use `dev/fakegh` instead, which
+answers with fixed data and makes no network call: `remex-demo/big` has two
+open milestones, and every other repo has none. `FAKEGH_FAIL=1` makes every
+call fail, as with no network.
+
+```sh
+REMEX_DIR=$S REMEX_GH_BIN=dev/fakegh bun run start
+```
+
+Give each scratch project a clone with that origin:
+
+```sh
+git init -q $S/big && git -C $S/big remote add origin git@github.com:remex-demo/big.git
+```
+
+A tmux server may have no access to the macOS keychain, so the real `gh` in it
+says it is not logged in, while `gh` in your shell works. To check real data,
+call the code from your shell, such as `bun -e` with `readFacts(spawnGh("gh"), repo)`.
+
 ### Keep remex away from the user's real files
 
 All of the user's data lives in `REMEX_DIR`, which is `~/.remex` when the

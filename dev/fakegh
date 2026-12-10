@@ -1,0 +1,44 @@
+#!/usr/bin/env bun
+// A stand-in for the GitHub CLI, for live checks and tests: it answers the
+// read-only `gh api` calls remex makes with fixed data, and never uses the
+// network. Point remex at it with REMEX_GH_BIN=dev/fakegh.
+//
+// - remex-demo/big has two open milestones and a commit from today.
+// - Every other repo has no milestone and a commit from 14 days ago.
+// - FAKEGH_FAIL=1 makes every call fail, as with no network.
+
+const [command, path = ""] = process.argv.slice(2);
+
+if (process.env.FAKEGH_FAIL) fail("error connecting to api.github.com");
+if (command !== "api") fail(`fakegh: unknown command '${command}'`);
+
+const DAY = 86_400_000;
+const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+
+const route = /^repos\/([\w.-]+\/[\w.-]+)\/(milestones|commits)\b/.exec(path);
+if (!route) fail(`fakegh: no answer for 'gh api ${path}'`);
+const [, repo, what] = route;
+const big = repo === "remex-demo/big";
+
+if (what === "milestones") {
+  answer(
+    big
+      ? [
+          { number: 3, title: "Later things", due_on: null, open_issues: 9, closed_issues: 0 },
+          { number: 2, title: "Hosted demo", due_on: daysFromNow(30), open_issues: 34, closed_issues: 11 },
+        ]
+      : [],
+  );
+} else {
+  answer([{ sha: "abc123", commit: { committer: { date: daysFromNow(big ? 0 : -14) } } }]);
+}
+
+function answer(data: unknown): never {
+  process.stdout.write(JSON.stringify(data));
+  process.exit(0);
+}
+
+function fail(message: string): never {
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+}

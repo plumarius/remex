@@ -2,8 +2,11 @@ import { expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import type { ProjectName } from "../core/config.ts";
+import type { FactsResult, Milestone } from "../core/facts.ts";
+import type { Day } from "../shared/day.ts";
 import type { Startup } from "../core/projects.ts";
 import { Remex } from "../core/remex.ts";
+import { testHost } from "../core/testHost.ts";
 import type { RepoSlug } from "../core/repo.ts";
 import { App } from "./App.tsx";
 import { DARK } from "./theme.ts";
@@ -12,7 +15,7 @@ const NO_PROJECTS: Startup = { kind: "ok", projects: [] };
 
 async function renderApp({ size = { width: 100, height: 24 }, startup = NO_PROJECTS } = {}) {
   let quits = 0;
-  const remex = new Remex({ quit: () => void quits++ }, startup);
+  const remex = new Remex({ ...testHost(), quit: () => void quits++ }, startup);
   const setup = await testRender(<App remex={remex} theme={{ colors: DARK, motion: false }} />, size);
   const screen = async () => {
     await act(async () => setup.renderOnce());
@@ -68,7 +71,7 @@ const name = (n: string) => n as ProjectName;
 test("the sidebar lists the projects in file order, with a note for each problem", async () => {
   // Short enough that the list does not fit: no name may get squeezed out.
   const app = await renderApp({
-    size: { width: 100, height: 16 },
+    size: { width: 100, height: 18 },
     startup: {
       kind: "ok",
       projects: [
@@ -102,4 +105,78 @@ test("a config with a problem shows one error line that names the file", async (
     startup: { kind: "invalid", file: "/tmp/r/config.json", problem: "two projects are named 'a'" },
   });
   expect(await app.screen()).toMatch(/error\s+cannot use '\/tmp\/r\/config\.json': two projects are named 'a'/);
+});
+
+const facts = (milestone: Partial<Milestone> | null, lastChange: Date) => ({
+  ok: true as const,
+  facts: {
+    milestone: milestone && { number: 1, title: "Hosted honk", due: null, open: 34, closed: 11, ...milestone },
+    lastChange,
+  },
+});
+
+async function sidebarAfterRead(results: Record<string, FactsResult>, host = testHost(results)) {
+  const remex = new Remex(host, {
+    kind: "ok",
+    projects: [
+      { name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } },
+      { name: name("other"), repo: { kind: "github", repo: "me/other" as RepoSlug } },
+    ],
+  });
+  await remex.refreshFacts();
+  const setup = await testRender(<App remex={remex} theme={{ colors: DARK, motion: false }} />, { width: 100, height: 30 });
+  const screen = async () => {
+    await act(async () => setup.renderOnce());
+    return setup
+      .captureCharFrame()
+      .split("\n")
+      .map((row) => row.slice(72, 98).trimEnd())
+      .filter((row) => row.trim() !== "")
+      .join("\n");
+  };
+  return { remex, host, screen };
+}
+
+test("the sidebar shows four lines for a milestone, and two without one", async () => {
+  const { screen } = await sidebarAfterRead({
+    "me/honk": facts({ due: "2027-01-08" as Day }, new Date(2026, 11, 9, 9, 0)),
+    "me/other": facts(null, new Date(2026, 10, 25, 12, 0)),
+  });
+  expect(await screen()).toContain(
+    ["honk", "  Hosted honk", "  due in 30 days", "  11 of 45 issues closed"].join("\n"),
+  );
+  expect(await screen()).toContain("  last change: today\nother\n  no milestone\n  last change: 14 days ago");
+});
+
+test("a late milestone says how late", async () => {
+  const { screen } = await sidebarAfterRead({
+    "me/honk": facts({ due: "2026-12-04" as Day }, new Date(2026, 11, 9, 9, 0)),
+    "me/other": facts(null, new Date(2026, 11, 9, 9, 0)),
+  });
+  expect(await screen()).toContain("  5 days late");
+});
+
+test("a failed read keeps the last values and says since when they are stale", async () => {
+  const results: Record<string, FactsResult> = {
+    "me/honk": facts({}, new Date(2026, 11, 9, 9, 0)),
+  };
+  const { remex, host, screen } = await sidebarAfterRead(results);
+  expect(await screen()).toContain("  cannot read GitHub:\n  no facts for 'me/other'");
+
+  results["me/honk"] = { ok: false, error: "no network" };
+  host.now = new Date(2026, 11, 9, 10, 50);
+  await act(async () => remex.refreshFacts());
+  const after = await screen();
+  expect(after).toContain("  Hosted honk");
+  expect(after).toContain("  stale since 10:40:\n  no network");
+});
+
+test("a read that throws shows like a failed read", async () => {
+  const host = testHost();
+  host.readFacts = async () => {
+    throw new Error("parse bug");
+  };
+  const remex = new Remex(host, { kind: "ok", projects: [{ name: name("honk"), repo: { kind: "github", repo: "me/honk" as RepoSlug } }] });
+  await remex.refreshFacts();
+  expect(remex.snapshot().facts.get(name("honk"))).toEqual({ kind: "failed", error: "Error: parse bug" });
 });
