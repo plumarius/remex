@@ -22,7 +22,7 @@ function fakeGh(answers: Record<string, unknown>): Gh & { calls: string[][] } {
   return Object.assign(gh, { calls });
 }
 
-test("the facts hold the current milestone and the last commit", async () => {
+test("the facts hold the open milestones by number, and the last commit", async () => {
   const gh = fakeGh({
     "/milestones": [
       { number: 7, title: "Later", due_on: null, open_issues: 3, closed_issues: 0 },
@@ -41,6 +41,9 @@ test("the facts hold the current milestone and the last commit", async () => {
       lastChange: new Date("2026-12-09T15:00:00Z"),
     },
   } as never);
+  // The current one has the nearest due date, though GitHub listed #7 first.
+  const read = await readFacts(gh, repo);
+  expect(read.ok && currentMilestone(read.facts.openMilestones)?.number).toBe(5);
 });
 
 test("remex makes only read-only API calls", async () => {

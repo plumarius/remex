@@ -604,7 +604,14 @@ test("/close uses the current milestone of the facts", async () => {
   const host = testHost({
     "me/honk": {
       ok: true,
-      facts: { openMilestones: [{ number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }], lastChange: null },
+      // #5 is current: it has a due date, and #4 has none.
+      facts: {
+        openMilestones: [
+          { number: 4, title: "Later", due: null, open: 9, closed: 0 },
+          { number: 5, title: "Hosted honk", due: "2027-01-08" as Day, open: 3, closed: 1 },
+        ],
+        lastChange: null,
+      },
     },
   });
   host.statuses = { ...OPEN };
