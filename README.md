@@ -45,13 +45,17 @@ remex keeps everything in one folder, `~/.remex`. List your projects in
   ],
   "model": "sonnet",
   "pomodoroMinutes": 25,
-  "breakMinutes": 5
+  "breakMinutes": 5,
+  "notifications": true
 }
 ```
 
 Every key but `projects` can be left out, and then has the value above.
 `model` is the Claude model of the coach. `pomodoroMinutes` and
-`breakMinutes` are the lengths of a pomodoro and of its break.
+`breakMinutes` are the lengths of a pomodoro and of its break. With
+`notifications`, the end of a pomodoro and of a break shows a desktop
+notification. remex asks the terminal to show it, so it works over SSH too; a
+terminal that cannot show notifications ignores the request.
 
 | Variable | What it does |
 |---|---|

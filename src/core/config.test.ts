@@ -70,7 +70,17 @@ test("loadConfig says when the file is missing, and reads it when it is there", 
   await writeFile(join(dir, "config.json"), '{"projects": [], "pomodoroMinutes": 50, "breakMinutes": 10}');
   expect(await loadConfig(dir, "/home/ada")).toEqual({
     kind: "ok",
-    config: { projects: [], settings: { model: "sonnet", pomodoroMinutes: 50, breakMinutes: 10 } },
+    config: { projects: [], settings: { ...DEFAULT_SETTINGS, pomodoroMinutes: 50, breakMinutes: 10 } },
+  });
+});
+
+test("'notifications' is true or false", async () => {
+  const parse = (text: string) => parseConfig(text, { file: "config.json", home: "/home/ada" });
+  expect(parse('{"projects": [], "notifications": false}')).toMatchObject({ config: { settings: { notifications: false } } });
+  expect(parse('{"projects": [], "notifications": "no"}')).toEqual({
+    kind: "invalid",
+    file: "config.json",
+    problem: "expected true or false in 'notifications'",
   });
 });
 

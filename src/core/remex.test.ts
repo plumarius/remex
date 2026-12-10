@@ -164,14 +164,12 @@ const timerLines = (remex: Remex) =>
 /** 10:00 plus `minutes`, on 2026-12-09. */
 const at = (minutes: number) => new Date(2026, 11, 9, 10, minutes);
 
-/** Ticks every 30 seconds up to `end`, as a computer that stays awake. Returns the events of the last tick. */
+/** Ticks every 30 seconds up to `end`, as a computer that stays awake. */
 function runTo(remex: Remex, host: { now: Date }, end: Date) {
   while (host.now < end) {
     host.now = new Date(Math.min(host.now.getTime() + 30_000, end.getTime()));
-    const events = remex.tick();
-    if (host.now.getTime() === end.getTime()) return events;
+    remex.tick();
   }
-  return remex.tick();
 }
 
 test("a full pomodoro: the countdown, the break, then nothing, and the record", async () => {
@@ -179,7 +177,8 @@ test("a full pomodoro: the countdown, the break, then nothing, and the record", 
   remex.submit("/pomodoro honk server login");
   expect(remex.snapshot().timer).toMatchObject({ kind: "work", number: 1, project: "honk", intention: "server login" });
 
-  expect(runTo(remex, host, at(25))).toEqual([{ kind: "work done", project: "honk" as ProjectName, intention: "server login" }]);
+  runTo(remex, host, at(25));
+  expect(host.notifications).toEqual([{ title: "remex", body: 'Pomodoro done: honk, "server login"' }]);
   expect(remex.snapshot().timer).toEqual({ kind: "break", end: at(30) });
   await settle();
   expect(remex.snapshot().pomodoros.entries).toEqual([
@@ -306,7 +305,8 @@ test("after the computer slept past the end, the pomodoro counts up to the last 
   remex.submit("/pomodoro honk server login");
   runTo(remex, host, at(3));
   host.now = at(120);
-  expect(remex.tick()).toEqual([]);
+  remex.tick();
+  expect(host.notifications).toEqual([]);
   await settle();
   expect(remex.snapshot().timer).toEqual({ kind: "idle" });
   expect(host.pomodoroEntries).toMatchObject([{ minutes: 3, cut: true }]);
@@ -325,4 +325,47 @@ test("a broken running.json does not hide the day's record", async () => {
   const remex = await Remex.start(host, ONE_PROJECT);
   expect(remex.snapshot().pomodoros.entries).toHaveLength(1);
   expect(timerLines(remex)).toEqual(["cannot restore the running pomodoro: EACCES"]);
+});
+
+test("the end of the break sends the second notification; /stop and a restart send none", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  remex.submit("/pomodoro honk server login");
+  runTo(remex, host, at(30));
+  expect(host.notifications.map((n) => n.body)).toEqual(['Pomodoro done: honk, "server login"', "Break is over"]);
+
+  remex.submit("/pomodoro honk two");
+  runTo(remex, host, at(35));
+  remex.submit("/stop");
+  remex.tick();
+  expect(host.notifications).toHaveLength(2);
+
+  remex.submit("/pomodoro honk three");
+  remex.quit();
+  await settle();
+  const restarted = testHost();
+  restarted.statuses = OPEN;
+  restarted.running = host.running;
+  restarted.now = at(80);
+  const again = await Remex.start(restarted, ONE_PROJECT);
+  again.tick();
+  expect(restarted.notifications).toEqual([]);
+});
+
+test('with "notifications": false, no notification is sent', async () => {
+  const quiet: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, notifications: false } };
+  const { host, remex } = await startAt(at(0), OPEN, quiet);
+  remex.submit("/pomodoro honk server login");
+  runTo(remex, host, at(30));
+  expect(remex.snapshot().timer).toEqual({ kind: "idle" });
+  expect(host.notifications).toEqual([]);
+});
+
+test("work and its break that end in one tick send one banner, the newest", async () => {
+  const short: Startup = { ...ONE_PROJECT, settings: { ...DEFAULT_SETTINGS, breakMinutes: 1 } };
+  const { host, remex } = await startAt(at(0), OPEN, short);
+  remex.submit("/pomodoro honk server login");
+  runTo(remex, host, new Date(at(24).getTime() + 50_000));
+  host.now = new Date(at(26).getTime() + 30_000);
+  remex.tick();
+  expect(host.notifications.map((n) => n.body)).toEqual(["Break is over"]);
 });
