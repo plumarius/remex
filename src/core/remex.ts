@@ -419,6 +419,7 @@ export class Remex {
     const { from, to } = dayRange(day);
     const [entries, github] = await Promise.all([this.#host.pomodoros.entries(day), this.#readDayGithub(from, to)]);
     const plan = file === null ? null : partOf(file, "Plan");
+    const energy = file === null ? null : partOf(file, "Energy");
     for (const [name, project] of github) {
       if (project.kind === "read" && !project.work.ok) {
         this.#add({ kind: "error", text: `cannot read ${day} of ${name} from GitHub: ${project.work.error}` });
@@ -427,7 +428,7 @@ export class Remex {
     // A pomodoro that runs now belongs to the day it started in.
     const running = this.#state.timer;
     const timer = running.kind === "work" && dayOf(running.start) === day ? running : ({ kind: "idle" } as const);
-    return closeFactsBlock({ day, projects: this.#state.projects, entries, github, plan, timer });
+    return closeFactsBlock({ day, projects: this.#state.projects, entries, github, plan, energy, timer });
   }
 
   /**

@@ -30,7 +30,7 @@ const read = (
 ): ProjectDay => ({ kind: "read", milestone, work: { ok: true, work: { prs: merged, notListed, issuesClosed } } });
 /** The facts of a day with one project, honk, and nothing else. */
 const honkBlock = (day: ProjectDay) =>
-  closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), day]]), plan: null, timer: IDLE });
+  closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), day]]), plan: null, energy: null, timer: IDLE });
 
 test("the facts of a full day: focused time, the split by milestone, the issues, and the plan", () => {
   const block = closeFactsBlock({
@@ -42,6 +42,7 @@ test("the facts of a full day: focused time, the split by milestone, the issues,
       [name("big"), read(prs([], [7]), 0, { milestone: "none" })],
     ]),
     plan: "Finish the server login.",
+    energy: "Good, slept well.",
     timer: IDLE,
   });
   expect(block).toBe(
@@ -52,6 +53,8 @@ test("the facts of a full day: focused time, the split by milestone, the issues,
       "big | no focused time | 1 pull request merged: PR #7 | no milestone",
       "The plan of the morning:",
       "Finish the server login.",
+      "The energy of the morning:",
+      "Good, slept well.",
     ].join("\n"),
   );
 });
@@ -63,6 +66,7 @@ test("a day with nothing in it says so", () => {
     entries: [],
     github: new Map([[name("honk"), read([], 0)]]),
     plan: null,
+    energy: null,
     timer: IDLE,
   });
   expect(block).toBe(
@@ -71,6 +75,7 @@ test("a day with nothing in it says so", () => {
       "Focused in total: none: no pomodoros.",
       'honk | no focused time | no pull requests merged | 0 issues of "Hosted honk" closed',
       "No plan was saved this morning.",
+      "No energy was saved this morning.",
     ].join("\n"),
   );
 });
@@ -86,6 +91,7 @@ test("a failed read, a project without GitHub, and a milestone not known say so,
       [name("waiting"), read(prs([], [601, 771]), 0, { milestone: "unknown" })],
     ]),
     plan: null,
+    energy: null,
     timer: IDLE,
   });
   expect(block.split("\n").slice(2, 5)).toEqual([
@@ -121,6 +127,7 @@ test("pomodoros of a project not in the config get their own line, and a running
     entries: [entry("honk", 25), entry("old", 25)],
     github: new Map([[name("honk"), read([], 0)]]),
     plan: null,
+    energy: null,
     timer: { kind: "work", number: 3, project: name("honk"), intention: "x", start: new Date(), end: new Date() },
   });
   expect(block).toContain("Focused in total: 50m in 2 pomodoros.");
@@ -134,7 +141,7 @@ test("a failed read of the closed issues keeps the pull requests", () => {
     milestone: { title: "Hosted honk" },
     work: { ok: true, work: { prs: prs([4], [6]), notListed: 0, issuesClosed: { error: "HTTP 502" } } },
   };
-  const block = closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), day]]), plan: null, timer: IDLE });
+  const block = closeFactsBlock({ day: DAY, projects: [github("honk")], entries: [], github: new Map([[name("honk"), day]]), plan: null, energy: null, timer: IDLE });
   expect(block).toContain('honk | no focused time | 2 pull requests merged: 1 (PR #4) for milestone "Hosted honk", 1 (PR #6) not | cannot read the closed issues of "Hosted honk": HTTP 502');
 });
 

@@ -576,11 +576,11 @@ const THREE_MERGED: DayWorkResult = {
   work: { prs: [{ number: 7, inMilestone: true }, { number: 8, inMilestone: false }, { number: 9, inMilestone: false }], notListed: 0, issuesClosed: 1 },
 };
 
-test("/close reads the day's pomodoros, GitHub and plan, and the coach closes the day", async () => {
+test("/close reads the day's pomodoros, GitHub, plan and energy, and the coach closes the day", async () => {
   const { host, remex } = await startAt(at(0), OPEN);
   host.pomodoroEntries = [{ project: "honk" as ProjectName, intention: "login", start: at(0).toISOString(), minutes: 25, cut: false }];
   host.dayWork["me/honk"] = THREE_MERGED;
-  host.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## Plan\nFinish the login.\n";
+  host.fileTexts["days/2026-12-09.md"] = "# 2026-12-09\n\n## Plan\nFinish the login.\n\n## Energy\nGood, slept well.\n";
   host.now = new Date(2026, 11, 9, 18, 0);
   remex.submit("/close");
   await settle();
@@ -592,6 +592,7 @@ test("/close reads the day's pomodoros, GitHub and plan, and the coach closes th
   expect(close.closed).toBe(false);
   expect(close.dayFacts).toContain("honk | focused 25m in 1 pomodoro | 3 pull requests merged: PR #7, PR #8, PR #9 | milestone not known");
   expect(close.dayFacts).toContain("The plan of the morning:\nFinish the login.");
+  expect(close.dayFacts).toContain("The energy of the morning:\nGood, slept well.");
   // The whole remex day, from 04:00 to 04:00.
   expect(host.dayWorkCalls).toEqual([
     { repo: "me/honk", milestone: null, from: new Date(2026, 11, 9, 4, 0), to: new Date(2026, 11, 10, 4, 0) },
