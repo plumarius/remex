@@ -187,8 +187,9 @@ requests, and branch names.
 - A change that puts other text from GitHub in front of the coach says so in
   its pull request, and says what the coach could do if that text held
   instructions.
-- The coach reads and writes files in `REMEX_DIR` and has no other tools.
-  Keep it that way.
+- The coach reads and writes files in `REMEX_DIR`, reads the folders of the
+  projects, and has no other tools. Keep it that way: see
+  `docs/adr/0002-coach-reads-project-folders.md`.
 
 ## Releases
 
