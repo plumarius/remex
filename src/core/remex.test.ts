@@ -734,12 +734,37 @@ test("the current project cannot change while a pomodoro works, and can during i
   expect(remex.snapshot().current).toBe("remex" as ProjectName);
 });
 
-test("a pomodoro on another project makes it the current one", async () => {
+test("a pomodoro on another project makes it the current one, and says so", async () => {
   const { host, remex } = await startTwo();
   remex.submit("/pomodoro remex tests");
   await settle();
   expect(remex.snapshot().current).toBe("remex" as ProjectName);
   expect(host.savedCurrent).toBe("remex");
+  expect(timerLines(remex)[0]).toBe("current project: remex");
+});
+
+test("/project on the current project answers, and a click on it does nothing", async () => {
+  const { remex } = await startTwo();
+  remex.selectProject("honk");
+  remex.submit("/project honk");
+  expect(timerLines(remex)).toEqual(["honk is already the current project"]);
+});
+
+test("a pomodoro that goes on after a restart makes its project the current one", async () => {
+  const first = await startTwo();
+  first.remex.submit("/pomodoro remex tests");
+  first.host.now = at(5);
+  first.remex.quit();
+  await settle();
+
+  const host = testHost();
+  host.statuses = { ...OPEN };
+  host.running = first.host.running;
+  // As with no current-project.json yet, such as right after an update.
+  host.savedCurrent = null;
+  host.now = at(9);
+  const remex = await Remex.start(host, TWO);
+  expect(remex.snapshot().current).toBe("remex" as ProjectName);
 });
 
 test("the coach hears the current project in every message", async () => {

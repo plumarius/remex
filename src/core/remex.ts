@@ -490,7 +490,9 @@ export class Remex {
         this.#startPomodoro(command.project, command.intention);
         return;
       case "project":
-        this.selectProject(command.project);
+        // A typed command always gets an answer; a second click on the mark does not.
+        if (command.project === this.#state.current) this.#add({ kind: "note", text: `${command.project} is already the current project` });
+        else this.selectProject(command.project);
         return;
       case "stop":
         this.#stopTimer();
@@ -584,7 +586,10 @@ export class Remex {
     const project = this.#project(name);
     if (project === null || this.#refuseWhileWorking()) return;
     // The project of a pomodoro is the one the user works on.
-    this.#setCurrent(project.name);
+    if (project.name !== this.#state.current) {
+      this.#setCurrent(project.name);
+      this.#add({ kind: "note", text: `current project: ${project.name}` });
+    }
     // A break that runs ends: the user chose to work again.
     const now = this.#host.clock.now();
     const { day, entries } = this.#state.pomodoros;
@@ -619,6 +624,9 @@ export class Remex {
     try {
       const saved = await this.#host.pomodoros.running();
       if (saved !== null) this.#catchUp(saved.timer, saved.seen, now);
+      // Work that goes on belongs to the project the user works on.
+      const timer = this.#state.timer;
+      if (timer.kind === "work" && this.#state.projects.some((p) => p.name === timer.project)) this.#setCurrent(timer.project);
     } catch (err) {
       this.#add({ kind: "error", text: `cannot restore the running pomodoro: ${(err as Error).message}` });
     }

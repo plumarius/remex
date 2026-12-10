@@ -9,6 +9,7 @@
 //     ━━━━━━──────────────────
 //     last change: today
 
+import { type MouseEvent, MouseButton } from "@opentui/core";
 import { memo } from "react";
 import { ageLine, dueLine, type FactsState, isLate, issueCount, type Milestone, progressLine } from "../core/facts.ts";
 import { durationLine, focusedMinutes, type PomodoroEntry } from "../core/pomodoro.ts";
@@ -49,7 +50,14 @@ export const Sidebar = memo(function Sidebar({ projects, facts, today, current, 
       {/* A list longer than the screen scrolls, so no project box shrinks to fit. */}
       <scrollbox flexGrow={1}>
         {projects.map((project) => (
-          <box key={project.name} marginBottom={1} onMouseDown={() => onSelect(project.name)}>
+          <box
+            key={project.name}
+            marginBottom={1}
+            // The left button only: a right or middle click selects nothing.
+            onMouseDown={(event: MouseEvent) => {
+              if (event.button === MouseButton.LEFT) onSelect(project.name);
+            }}
+          >
             {project.name === current ? (
               <text fg={c.command}>
                 <strong>{`> ${project.name}`}</strong>

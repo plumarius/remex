@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { TextAttributes } from "@opentui/core";
+import { MouseButton, TextAttributes } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { act } from "react";
 import { DEFAULT_SETTINGS, type ProjectName } from "../core/config.ts";
@@ -629,4 +629,9 @@ test("a click on a project in the sidebar selects it, and the sidebar marks it w
   expect(after).toContain("│ > hotline");
   expect(after).toContain("│   honk");
   expect(after).toContain("current project: hotline");
+
+  // A right click selects nothing.
+  const honkY = rows.findIndex((row) => row.includes("│ > honk"));
+  await act(async () => app.mockMouse.click(rows[honkY]!.indexOf("honk"), honkY, MouseButton.RIGHT));
+  expect(await app.screen()).toContain("│ > hotline");
 });
