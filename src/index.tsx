@@ -51,6 +51,16 @@ const remex = await Remex.start(
     readFacts: (repo) => readFacts(gh, repo),
     coach,
     pomodoros: new PomodoroStore(dir),
+    notify(message, title) {
+      // It throws when the session is closing or the output is full. A banner
+      // that cannot show is like a terminal without banners: the chat line
+      // still says it, and remex must not stop for it.
+      try {
+        return renderer.triggerNotification(message, title);
+      } catch {
+        return false;
+      }
+    },
     quit() {
       renderer.destroy();
       // destroy() gives the terminal back in a later step: wait for it.

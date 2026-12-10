@@ -6,12 +6,11 @@ import type { Coach, TurnResult } from "./coach.ts";
 import { factsBlock, type Message } from "./coachMessages.ts";
 import { projectFile } from "./files.ts";
 import { type Command, parseInput } from "./commands.ts";
-import { EXAMPLE_CONFIG, type ProjectName } from "./config.ts";
+import { EXAMPLE_CONFIG, type ProjectName, type Settings } from "./config.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
 import {
   catchUp,
   durationLine,
-  type Lengths,
   type PomodoroEntry,
   startWork,
   stop,
@@ -20,6 +19,7 @@ import {
   type Work,
 } from "./pomodoro.ts";
 import type { PomodoroStore } from "./pomodoroStore.ts";
+import { notificationFor, type SendNotification } from "./notify.ts";
 import { type ProjectView, settingsOf, type Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 
@@ -88,6 +88,8 @@ export interface Host {
   readFacts(repo: RepoSlug): Promise<FactsResult>;
   coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile">;
   pomodoros: Pick<PomodoroStore, "entries" | "record" | "running" | "saveRunning">;
+  /** Asks the terminal to show a desktop notification. */
+  notify: SendNotification;
   clock: Clock;
 }
 
@@ -102,7 +104,7 @@ export class Remex {
   readonly #host: Host;
   /** Aborted on quit: it stops a coach turn that still runs. */
   readonly #quitting = new AbortController();
-  readonly #lengths: Lengths;
+  readonly #settings: Settings;
   /** The pomodoro file writes, one after another, so they land in order. */
   #writing: Promise<void> = Promise.resolve();
   /** When running.json was last saved, in milliseconds. */
@@ -132,7 +134,7 @@ export class Remex {
   /** `lines` show before the start lines, such as today's conversation so far. */
   private constructor(host: Host, startup: Startup, lines: ChatLine[]) {
     this.#host = host;
-    this.#lengths = settingsOf(startup);
+    this.#settings = settingsOf(startup);
     const state = startState(startup, host.clock.now());
     this.#state = { ...state, lines: [...lines, ...state.lines] };
   }
@@ -306,16 +308,25 @@ export class Remex {
 
   /**
    * Moves the timer to the time now: work that reached its end is recorded,
-   * and its break starts. index.tsx calls it once a second. Returns what ended,
-   * for a notification.
+   * and its break starts. index.tsx calls it once a second. The end of work
+   * and of a break shows a desktop notification, unless the config turns them
+   * off. A restart and /stop show none: the user is looking at remex then.
    */
-  tick(): TimerEvent[] {
-    return this.#catchUp(this.#state.timer, this.#state.now, this.#host.clock.now());
+  tick(): void {
+    const events = this.#catchUp(this.#state.timer, this.#state.now, this.#host.clock.now());
+    // Work and its break can end in one tick, such as with a 1 minute break
+    // after a stall. Many terminals show only the newest banner: send that one.
+    // The chat has a line for each.
+    const last = events.at(-1);
+    if (!this.#settings.notifications || last === undefined) return;
+    const { title, body } = notificationFor(last);
+    // A terminal that cannot show it says false: the chat line still says it.
+    this.#host.notify(body, title);
   }
 
   /** Moves `before`, as remex last saw it at `seen`, to `now`, and saves what changed. */
   #catchUp(before: Timer, seen: Date, now: Date): TimerEvent[] {
-    const { timer, done, events } = catchUp({ timer: before, seen, now, lengths: this.#lengths });
+    const { timer, done, events } = catchUp({ timer: before, seen, now, lengths: this.#settings });
     if (done) {
       this.#record(done);
       if (done.cut) this.#add({ kind: "note", text: `the pomodoro was cut while remex was not running: ${minutesLine(done)}.` });
@@ -354,7 +365,7 @@ export class Remex {
     const now = this.#host.clock.now();
     const { day, entries } = this.#state.pomodoros;
     const earlier = day === dayOf(now) ? entries.length : 0;
-    const timer = startWork({ project: project.name, intention, earlier, now, lengths: this.#lengths });
+    const timer = startWork({ project: project.name, intention, earlier, now, lengths: this.#settings });
     this.#set({ timer, now });
     this.#add({ kind: "note", text: startLine(timer) });
     this.#saveTimer(timer, now);

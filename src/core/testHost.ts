@@ -23,6 +23,7 @@ export function testHost(
   files: Set<string>;
   pomodoroEntries: PomodoroEntry[];
   running: Running | null;
+  notifications: { title: string; body: string }[];
 } {
   const host = {
     now: TEST_NOW,
@@ -38,6 +39,12 @@ export function testHost(
     pomodoroEntries: [] as PomodoroEntry[],
     /** What running.json holds. */
     running: null as Running | null,
+    /** Each desktop notification sent. */
+    notifications: [] as { title: string; body: string }[],
+    notify: (body: string, title: string) => {
+      host.notifications.push({ title, body });
+      return true;
+    },
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },

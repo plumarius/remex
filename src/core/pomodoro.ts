@@ -84,10 +84,11 @@ export function catchUp({
   now: Date;
   lengths: Lengths;
 }): { timer: Timer; done: PomodoroEntry | null; events: TimerEvent[] } {
-  if (timer.kind === "work" && now >= timer.end && now.getTime() - seen.getTime() > GAP_MS) {
-    return { ...stop(timer, seen < timer.end ? seen : timer.end), events: [] };
-  }
-  return advance(timer, now, lengths);
+  if (now.getTime() - seen.getTime() <= GAP_MS) return advance(timer, now, lengths);
+  // remex did not run: what ended meanwhile ends quietly, with no events, so
+  // no notification comes hours late.
+  if (timer.kind === "work" && now >= timer.end) return { ...stop(timer, seen < timer.end ? seen : timer.end), events: [] };
+  return { ...advance(timer, now, lengths), events: [] };
 }
 
 function advance(timer: Timer, now: Date, lengths: Lengths): { timer: Timer; done: PomodoroEntry | null; events: TimerEvent[] } {

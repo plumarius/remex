@@ -30,10 +30,12 @@ export interface Settings {
   pomodoroMinutes: number;
   /** The length of the break after it. */
   breakMinutes: number;
+  /** Whether the end of a pomodoro and of a break shows a desktop notification. */
+  notifications: boolean;
 }
 
 /** The settings when the config leaves them out, or when there is no config. */
-export const DEFAULT_SETTINGS: Settings = { model: "sonnet", pomodoroMinutes: 25, breakMinutes: 5 };
+export const DEFAULT_SETTINGS: Settings = { model: "sonnet", pomodoroMinutes: 25, breakMinutes: 5, notifications: true };
 
 /** The example the chat shows when there is no config file. */
 export const EXAMPLE_CONFIG = `{
@@ -105,6 +107,7 @@ export function parseConfig(text: string, { file, home }: { file: string; home: 
     model = DEFAULT_SETTINGS.model,
     pomodoroMinutes = DEFAULT_SETTINGS.pomodoroMinutes,
     breakMinutes = DEFAULT_SETTINGS.breakMinutes,
+    notifications = DEFAULT_SETTINGS.notifications,
   } = data;
   if (typeof model !== "string" || model.trim() === "") return invalid("expected text in 'model', such as 'sonnet'");
   for (const [key, value] of [
@@ -113,7 +116,13 @@ export function parseConfig(text: string, { file, home }: { file: string; home: 
   ] as const) {
     if (!Number.isInteger(value) || (value as number) < 1) return invalid(`expected a whole number of minutes in '${key}', such as 25`);
   }
-  const settings = { model: model.trim(), pomodoroMinutes: pomodoroMinutes as number, breakMinutes: breakMinutes as number };
+  if (typeof notifications !== "boolean") return invalid("expected true or false in 'notifications'");
+  const settings = {
+    model: model.trim(),
+    pomodoroMinutes: pomodoroMinutes as number,
+    breakMinutes: breakMinutes as number,
+    notifications,
+  };
   return { kind: "ok", config: { projects, settings } };
 }
 

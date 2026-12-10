@@ -69,7 +69,7 @@ test("a restart during a break: the break goes on, or is over", () => {
   const breakNow = { kind: "break", end: at(30) } as const;
   const restart = (now: Date) => catchUp({ timer: breakNow, seen: at(26), now, lengths: LENGTHS });
   expect(restart(at(28))).toEqual({ timer: breakNow, done: null, events: [] });
-  expect(restart(at(31))).toEqual({ timer: { kind: "idle" }, done: null, events: [{ kind: "break done" }] });
+  expect(restart(at(31))).toEqual({ timer: { kind: "idle" }, done: null, events: [] });
 });
 
 test("a pomodoro across 4:00 belongs to the day it started in", () => {
@@ -104,4 +104,13 @@ test("the lines the screen shows", () => {
   expect(timerLine({ kind: "break", end: at(30) }, at(25, 48))).toBe("break | 4:12");
   const long = { ...work, intention: "a very long intention that goes on and on" };
   expect(timerLine(long, at(0))).toBe('pomodoro 2 | honk | "a very long intention that ..." | 25:00');
+});
+
+test("a break that ended while remex did not run ends quietly", () => {
+  const breakNow = { kind: "break", end: at(30) } as const;
+  expect(catchUp({ timer: breakNow, seen: at(26), now: at(240), lengths: LENGTHS })).toEqual({
+    timer: { kind: "idle" },
+    done: null,
+    events: [],
+  });
 });
