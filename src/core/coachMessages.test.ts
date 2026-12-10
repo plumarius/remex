@@ -278,7 +278,7 @@ test("the opening asks for the plan and names the files to read", () => {
   expect(prompt).toStartWith("[10:40] remex started. This is the first start of the day 2026-12-09.\n\nFacts from remex:\nhonk | no milestone");
   expect(prompt).toContain("First read context.md and days/2026-12-08.md, if they exist.");
   // The opening ends with the energy question; the suggestion comes after the answer.
-  expect(prompt).toContain("one short question: how much energy does the developer have today?");
+  expect(prompt).toContain("how much energy does the developer have today?");
   expect(prompt).toContain("After the answer, suggest one thing to do first");
   expect(prompt).not.toContain("by the end of today");
   expect(prompt).toContain('save it under "## Plan" in days/2026-12-09.md.');
@@ -296,9 +296,8 @@ test("a later start gets a welcome back, not a new opening", () => {
   expect(prompt).toContain('read it under "## Plan" in days/2026-12-09.md, if it exists');
   expect(prompt).not.toContain("save it under");
   // A day whose opening only made an offer, or was cut short, still gets its plan.
-  // Energy is asked once per day: a welcome back asks it only when it was not said yet.
-  expect(prompt).toContain('no energy under "## Energy" in the same file, end with one short question: how much energy does the developer have today? After the answer, suggest one thing to do first');
-  expect(prompt).toContain("If the day has the energy but no plan, suggest one thing to do first now, with no question, in up to 3 more sentences.");
+  // A day with no plan gets a suggestion; the rules decide whether to ask about energy first.
+  expect(prompt).toContain("If the day has no plan yet, suggest one thing to do first, as your rules describe");
 });
 
 test("with no destination file, the opening offers to define it once the plan is saved", () => {
