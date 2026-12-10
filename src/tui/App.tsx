@@ -13,6 +13,7 @@ import { memo, useEffect, useMemo, useReducer, useRef, useState, useSyncExternal
 import { argsHint, isCommand } from "../core/commands.ts";
 import { timerLine } from "../core/pomodoro.ts";
 import type { ChatLine, Remex } from "../core/remex.ts";
+import { step, type HistorySpot } from "./history.ts";
 import { INPUT_KEYS, pastedText } from "./input.ts";
 import { shimmerColor, useShimmer } from "./shimmer.ts";
 import { markdownStyles } from "./markdown.ts";
@@ -40,7 +41,12 @@ export function App({ remex, theme }: { remex: RemexView; theme: Theme }) {
       <box flexDirection="row" flexGrow={1}>
         <box flexDirection="column" flexGrow={1}>
           <Chat lines={state.lines} theme={theme} />
-          <InputBar width={sidebar ? width - SIDEBAR_WIDTH : width} theme={theme} onSubmit={(line) => remex.submit(line)} />
+          <InputBar
+            width={sidebar ? width - SIDEBAR_WIDTH : width}
+            history={state.history}
+            theme={theme}
+            onSubmit={(line) => remex.submit(line)}
+          />
         </box>
         {sidebar ? (
           <Sidebar
@@ -140,15 +146,27 @@ const MAX_INPUT_LINES = 6;
 /**
  * The input, under the chat and as wide as it. Long text wraps, and the box
  * grows with it. Enter sends; Shift+Enter, Ctrl+Enter, Alt+Enter and Ctrl+J
- * start a new line (see input.ts).
+ * start a new line (see input.ts). Up and Down move through the sent lines.
  */
-function InputBar({ width, theme, onSubmit }: { width: number; theme: Theme; onSubmit: (text: string) => void }) {
+function InputBar({
+  width,
+  history,
+  theme,
+  onSubmit,
+}: {
+  width: number;
+  history: readonly string[];
+  theme: Theme;
+  onSubmit: (text: string) => void;
+}) {
   const c = theme.colors;
   // The textarea owns its text; this copy draws the prompt and the hint.
   const input = useRef<TextareaRenderable>(null);
   const [text, setText] = useState("");
   // The hint follows the cursor, so a cursor move draws again.
   const [, cursorMoved] = useReducer((n: number) => n + 1, 0);
+  // Where Up and Down are in the sent lines. A ref: moving draws nothing by itself.
+  const spot = useRef<HistorySpot>(null);
   const maxLines = Math.max(1, Math.min(MAX_INPUT_LINES, Math.floor(useTerminalDimensions().height / 4)));
   // A line that starts with "/" is a command: the prompt turns to the command
   // color, and a band of light sweeps over it once. The "/" itself says it in words.
@@ -191,14 +209,54 @@ function InputBar({ width, theme, onSubmit }: { width: number; theme: Theme; onS
           event.preventDefault();
           input.current?.insertText(pastedText(event.bytes));
         }}
+        onKeyDown={(key) => {
+          if (key.name !== "up" && key.name !== "down") return;
+          if (key.ctrl || key.meta || key.shift || !input.current) return;
+          const direction = key.name === "up" ? "older" : "newer";
+          if (moveInHistory(input.current, history, spot, direction)) key.preventDefault();
+        }}
         onSubmit={() => {
           if (!input.current) return;
+          spot.current = null;
           onSubmit(input.current.plainText);
           input.current.setText("");
         }}
       />
     </box>
   );
+}
+
+/**
+ * Up or Down in the input. In a text of several rows, the key moves the cursor
+ * between rows as usual. On the top row Up first goes to the start of the
+ * text, and only a second Up shows the line before; Down, the same at the
+ * bottom. So one key never throws a typed text away. Returns whether it took
+ * the key.
+ */
+function moveInHistory(
+  box: TextareaRenderable,
+  history: readonly string[],
+  spot: { current: HistorySpot },
+  direction: "older" | "newer",
+): boolean {
+  const row = box.scrollY + box.visualCursor.visualRow;
+  const lastRow = box.editorView.getTotalVirtualLineCount() - 1;
+  if (direction === "older" ? row > 0 : row < lastRow) return false;
+  const before = box.cursorOffset;
+  goToEnd(box, direction);
+  if (box.cursorOffset !== before) return true;
+  const next = step(history, spot.current, box.plainText, direction);
+  if (next === null) return true;
+  spot.current = next.spot;
+  box.setText(next.text);
+  goToEnd(box, direction);
+  return true;
+}
+
+/** The start of the text going to older lines, the end going to newer ones. */
+function goToEnd(box: TextareaRenderable, direction: "older" | "newer"): void {
+  if (direction === "older") box.gotoBufferHome();
+  else box.gotoBufferEnd();
 }
 
 /**

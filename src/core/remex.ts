@@ -21,6 +21,7 @@ import {
   type Work,
 } from "./pomodoro.ts";
 import type { PomodoroStore } from "./pomodoroStore.ts";
+import { type InputHistoryStore, remember } from "./inputHistory.ts";
 import { notificationFor, type SendNotification } from "./notify.ts";
 import { type ProjectView, settingsOf, type Startup } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
@@ -53,6 +54,8 @@ export interface RemexState {
   readonly now: Date;
   /** The finished and cut pomodoros of `day`, as the record holds them. */
   readonly pomodoros: { readonly day: Day; readonly entries: readonly PomodoroEntry[] };
+  /** The lines the user sent, oldest first, for Up and Down in the input. */
+  readonly history: readonly string[];
 }
 
 /** The state remex starts with: the projects, and what the chat says about the config. */
@@ -67,6 +70,7 @@ function startState(startup: Startup, now: Date): RemexState {
     timer: { kind: "idle" } as const,
     now,
     pomodoros: { day: today, entries: [] },
+    history: [],
   };
   switch (startup.kind) {
     case "ok":
@@ -98,6 +102,7 @@ export interface Host {
     "turn" | "transcript" | "transcriptDays" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile" | "readFile"
   >;
   pomodoros: Pick<PomodoroStore, "entries" | "days" | "record" | "running" | "saveRunning">;
+  history: Pick<InputHistoryStore, "read" | "save">;
   /** Asks the terminal to show a desktop notification. */
   notify: SendNotification;
   clock: Clock;
@@ -133,7 +138,13 @@ export class Remex {
     } catch (err) {
       earlier = [{ kind: "error", text: `cannot read today's conversation: ${(err as Error).message}` }];
     }
-    const remex = new Remex(host, startup, [...earlier, ...notes]);
+    let history: readonly string[] = [];
+    try {
+      history = await host.history.read();
+    } catch (err) {
+      earlier.push({ kind: "error", text: `cannot read the input history: ${(err as Error).message}` });
+    }
+    const remex = new Remex(host, startup, [...earlier, ...notes], history);
     await remex.#restorePomodoro();
     return remex;
   }
@@ -144,11 +155,11 @@ export class Remex {
   #turnsDone: Promise<unknown> = Promise.resolve();
 
   /** `lines` show before the start lines, such as today's conversation so far. */
-  private constructor(host: Host, startup: Startup, lines: ChatLine[]) {
+  private constructor(host: Host, startup: Startup, lines: ChatLine[], history: readonly string[]) {
     this.#host = host;
     this.#settings = settingsOf(startup);
     const state = startState(startup, host.clock.now());
-    this.#state = { ...state, lines: [...lines, ...state.lines] };
+    this.#state = { ...state, lines: [...lines, ...state.lines], history };
   }
 
   /** The state now. A new object after each change, so React sees the change. */
@@ -174,6 +185,7 @@ export class Remex {
 
   /** Handles one line the user typed and sent with Enter. */
   submit(line: string): void {
+    this.#remember(line);
     const input = parseInput(line);
     switch (input.kind) {
       case "chat":
@@ -565,6 +577,14 @@ export class Remex {
     this.#writing = this.#writing.then(task).catch((err: Error) => {
       this.#add({ kind: "error", text: `cannot ${what}: ${err.message}` });
     });
+  }
+
+  /** Keeps a sent line for Up and Down in the input, commands and mistakes too. */
+  #remember(line: string): void {
+    const history = remember(this.#state.history, line);
+    if (history === this.#state.history) return;
+    this.#set({ history });
+    this.#write("save the input history", () => this.#host.history.save(history));
   }
 
   #add(line: ChatLine): void {

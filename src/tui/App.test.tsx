@@ -399,3 +399,71 @@ test("the placeholder fits on one line in an 80 column terminal", async () => {
   const app = await renderApp({ size: { width: 80, height: 24 } });
   expect(await app.screen()).toContain("> Write to remex, or /pomodoro, /close, /quit");
 });
+
+/** The text in the input box, from the screen: the rows after "> ", up to the box's border. */
+async function inputText(app: Awaited<ReturnType<typeof renderApp>>): Promise<string> {
+  const rows = (await app.screen()).split("\n");
+  const first = rows.findIndex((row) => row.includes("│ > "));
+  const out: string[] = [];
+  for (let i = first; rows[i]!.startsWith("│"); i++) out.push(rows[i]!.slice(4).split("│")[0]!.trimEnd());
+  return out.join("\n");
+}
+
+test("Up brings back the lines sent before, and Down goes back to what was being typed", async () => {
+  const app = await renderApp();
+  await app.type("first line");
+  await app.type("/foo");
+  await act(async () => {
+    await app.mockInput.typeText("half");
+    app.mockInput.pressArrow("up"); // to the start of "half"
+    app.mockInput.pressArrow("up");
+  });
+  expect(await inputText(app)).toBe("/foo");
+  await act(async () => app.mockInput.pressArrow("up"));
+  expect(await inputText(app)).toBe("first line");
+  await act(async () => app.mockInput.pressArrow("up"));
+  expect(await inputText(app)).toBe("first line");
+
+  await act(async () => {
+    app.mockInput.pressArrow("down"); // to the end of "first line"
+    app.mockInput.pressArrow("down");
+  });
+  expect(await inputText(app)).toBe("/foo");
+  await act(async () => {
+    app.mockInput.pressArrow("down");
+    app.mockInput.pressArrow("down");
+  });
+  expect(await inputText(app)).toBe("half");
+});
+
+test("in a text of several lines, Up moves the cursor up before it goes to the history", async () => {
+  const app = await renderApp();
+  await app.type("sent before");
+  await act(async () => {
+    await app.mockInput.typeText("one");
+    app.mockInput.pressKey("j", { ctrl: true });
+    await app.mockInput.typeText("two");
+    app.mockInput.pressArrow("up");
+    await app.mockInput.typeText("!");
+  });
+  expect(await inputText(app)).toBe("one!\ntwo");
+  await act(async () => {
+    app.mockInput.pressArrow("up");
+    app.mockInput.pressArrow("up");
+  });
+  expect(await inputText(app)).toBe("sent before");
+});
+
+test("a line brought back with Up is sent with Enter", async () => {
+  const app = await renderApp();
+  await app.type("again please");
+  await act(async () => {
+    app.mockInput.pressArrow("up");
+    app.mockInput.pressEnter();
+  });
+  const yours = app.remex.snapshot().lines.filter((line) => line.kind === "you");
+  expect(yours).toEqual([
+    { kind: "you", text: "again please" },
+    { kind: "you", text: "again please" },
+  ]);
+});

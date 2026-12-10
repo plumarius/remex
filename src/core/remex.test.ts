@@ -563,3 +563,28 @@ test("a day whose transcript has only the coach's lines was only started", async
   });
   expect(leftOpen?.summary).toBe("no pomodoros, remex was only started");
 });
+
+test("each sent line is kept in the input history and saved, commands and mistakes too", async () => {
+  const host = testHost();
+  host.savedHistory = ["from yesterday"];
+  const remex = await Remex.start(host, ONE_PROJECT);
+  expect(remex.snapshot().history).toEqual(["from yesterday"]);
+
+  remex.submit("hello");
+  remex.submit("hello");
+  remex.submit("/foo");
+  remex.submit("   ");
+  expect(remex.snapshot().history).toEqual(["from yesterday", "hello", "/foo"]);
+  await settle();
+  expect(host.savedHistory).toEqual(["from yesterday", "hello", "/foo"]);
+});
+
+test("an input history that cannot be read shows an error, and remex starts with none", async () => {
+  const host = testHost();
+  host.history.read = async () => {
+    throw new Error("permission denied");
+  };
+  const remex = await Remex.start(host, ONE_PROJECT);
+  expect(remex.snapshot().lines[0]).toEqual({ kind: "error", text: "cannot read the input history: permission denied" });
+  expect(remex.snapshot().history).toEqual([]);
+});
