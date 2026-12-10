@@ -142,7 +142,8 @@ export function completions(line: string, cursor: number, sources: CompletionSou
     return { line: head + after, cursor: head.length, start: before.length };
   };
 
-  if (before.trim() === "" && word.startsWith("/")) {
+  // The first word of a command line is the command's name.
+  if (before.trim() === "" && isCommand(word)) {
     return rank(word.slice(1), Object.keys(COMMANDS)).map(({ name, positions }) => ({
       ...put(`/${name}`),
       label: `/${name}`,
