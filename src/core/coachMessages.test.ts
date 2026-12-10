@@ -96,7 +96,9 @@ test("on the first day there is no day file to read", () => {
 test("a later start gets a welcome back, not a new opening", () => {
   const prompt = promptFor({ kind: "welcome back", at: AT, facts: "honk | no milestone" });
   expect(prompt).toContain("Welcome the developer back in at most 2 short sentences");
-  expect(prompt).not.toContain("## Plan");
+  // It reads the plan, and does not ask for a new one.
+  expect(prompt).toContain('read it under "## Plan" in days/2026-12-09.md, if it exists');
+  expect(prompt).not.toContain("save it under");
 });
 
 test("with no destination file, the opening offers to define it once the plan is saved", () => {
@@ -112,4 +114,20 @@ test("with a destination file, the opening reads it and sets ideas against it", 
   expect(prompt).toContain("First read context.md, days/2026-12-08.md and projects/honk.md, if they exist.");
   expect(prompt).toContain("projects/honk.md says where honk is going. Set new ideas against it today.");
   expect(prompt).not.toContain("offer to define");
+});
+
+test("/close sends the facts of the day, and asks for the close, or to show a record already saved", () => {
+  const close = { kind: "close", at: new Date(2026, 11, 9, 18, 5), facts: "honk | no milestone", day: TODAY, dayFacts: "The day 2026-12-09, ..." } as const;
+  const first = promptFor({ ...close, closed: false });
+  expect(first).toStartWith("[18:05] The developer typed /close: close the day 2026-12-09.");
+  expect(first).toContain("The facts of the day 2026-12-09, from remex:\nThe day 2026-12-09, ...");
+  expect(first).toContain("The record goes in days/2026-12-09.md.");
+
+  const again = promptFor({ ...close, closed: true });
+  expect(again).toContain("days/2026-12-09.md already holds the record of this day. Show the record as it is, and ask whether to redo it.");
+});
+
+test("the opening asks for the resume notes of the last day file", () => {
+  const prompt = promptFor({ kind: "opening", at: AT, facts: "", lastDay: "days/2026-12-08.md", destination: NO_FILE });
+  expect(prompt).toContain("When days/2026-12-08.md has resume notes, say in a few words where the developer wanted to restart.");
 });

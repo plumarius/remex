@@ -5,7 +5,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Day, dayOf } from "../shared/day.ts";
 import type { Attempt, Claude } from "./claude.ts";
-import { appendLines, readJson, readLines, writeJson } from "./dataFiles.ts";
+import { appendLines, readIfThere, readJson, readLines, writeJson } from "./dataFiles.ts";
 import { type Message, promptFor } from "./coachMessages.ts";
 import { type DayStatus, lastDayBefore } from "./files.ts";
 
@@ -101,6 +101,11 @@ export class Coach {
   /** Whether the file `path`, relative to REMEX_DIR, exists, such as "projects/honk.md". */
   async hasFile(path: string): Promise<boolean> {
     return Bun.file(join(this.#dir, path)).exists();
+  }
+
+  /** The text of the file `path`, relative to REMEX_DIR, such as "days/2026-12-09.md", or null when it is not there. */
+  async readFile(path: string): Promise<string | null> {
+    return readIfThere(join(this.#dir, path));
   }
 
   /** Where `day` stands. */

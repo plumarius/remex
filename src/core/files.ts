@@ -1,6 +1,7 @@
 // The coach's files in REMEX_DIR. The coach writes them; remex names them.
 //
-//   days/2026-12-09.md   the plan of the day, under "## Plan"
+//   days/2026-12-09.md   the plan of the day under "## Plan", and the record of the
+//                        day from /close under "## What happened" and after
 //   projects/honk.md     where the project is going: destination, out of scope, decisions
 //   status.json          { "2026-12-09": "open" }: which days the coach opened
 
@@ -33,4 +34,25 @@ export function lastDayBefore(names: readonly string[], day: Day): string | null
 /** A project's file, relative to REMEX_DIR: "projects/honk.md". */
 export function projectFile(name: ProjectName): string {
   return `projects/${name}.md`;
+}
+
+/**
+ * The text of one "## " part of a markdown file, without its heading, or null
+ * when the file has no such part, or it is empty:
+ *
+ *   partOf("# 2026-12-09\n\n## Plan\nFinish the login.\n\n## Notes\n...", "Plan") -> "Finish the login."
+ */
+export function partOf(markdown: string, heading: string): string | null {
+  const lines = markdown.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`);
+  if (start === -1) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.startsWith("## ") || line.startsWith("# "));
+  const text = (end === -1 ? rest : rest.slice(0, end)).join("\n").trim();
+  return text === "" ? null : text;
+}
+
+/** Whether a day file holds the record of a closed day: its "## What happened" part. */
+export function isClosed(markdown: string): boolean {
+  return partOf(markdown, "What happened") !== null;
 }

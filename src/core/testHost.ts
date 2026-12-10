@@ -5,6 +5,7 @@ import type { TranscriptEntry } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import type { DayStatus } from "./files.ts";
 import type { FactsResult } from "./facts.ts";
+import type { DayWorkResult } from "./github.ts";
 import type { PomodoroEntry, Timer } from "./pomodoro.ts";
 import type { Running } from "./pomodoroStore.ts";
 import type { Host } from "./remex.ts";
@@ -24,6 +25,9 @@ export function testHost(
   pomodoroEntries: PomodoroEntry[];
   running: Running | null;
   notifications: { title: string; body: string }[];
+  dayWork: Record<string, DayWorkResult>;
+  dayWorkCalls: { repo: string; milestone: number | null; from: Date; to: Date }[];
+  fileTexts: Record<string, string>;
 } {
   const host = {
     now: TEST_NOW,
@@ -48,6 +52,15 @@ export function testHost(
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
+    /** What readDayWork answers, by repo, and each call it got. */
+    dayWork: {} as Record<string, DayWorkResult>,
+    dayWorkCalls: [] as { repo: string; milestone: number | null; from: Date; to: Date }[],
+    readDayWork: async (repo: string, range: { milestone: number | null; from: Date; to: Date }) => {
+      host.dayWorkCalls.push({ repo, ...range });
+      return host.dayWork[repo] ?? { ok: false as const, error: `no day work for '${repo}'` };
+    },
+    /** What coach.readFile() reads, by path, such as "days/2026-12-09.md". */
+    fileTexts: {} as Record<string, string>,
     coach: {
       // Streams "heard: <text>" in two pieces, or the kind of an opening.
       turn: async ({ message, onText }: { message: Message; onText: (text: string) => void }) => {
@@ -64,6 +77,7 @@ export function testHost(
       },
       lastDayFile: async () => null,
       hasFile: async (path: string) => host.files.has(path),
+      readFile: async (path: string) => host.fileTexts[path] ?? null,
     },
     pomodoros: {
       entries: async (day: string) => host.pomodoroEntries.filter((e) => dayOf(new Date(e.start)) === day),

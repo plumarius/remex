@@ -39,3 +39,12 @@ export function daysBetween(from: Day, to: Day): number {
 export function clockTime(time: Date): string {
   return `${pad(time.getHours())}:${pad(time.getMinutes())}`;
 }
+
+/**
+ * When `day` starts and when it ends, as local times: 4:00 on its date, and
+ * 4:00 on the next date. The end is the start of the next day, not part of it.
+ */
+export function dayRange(day: Day): { from: Date; to: Date } {
+  const [y, m, d] = [Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))];
+  return { from: new Date(y, m, d, DAY_START_HOUR), to: new Date(y, m, d + 1, DAY_START_HOUR) };
+}

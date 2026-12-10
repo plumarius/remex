@@ -6,7 +6,8 @@ export type Command =
   | { name: "quit" }
   /** `project` is checked against the config later: the parser does not know it. */
   | { name: "pomodoro"; project: string; intention: string }
-  | { name: "stop" };
+  | { name: "stop" }
+  | { name: "close" };
 
 /** What a typed line means. */
 export type Input =
@@ -28,6 +29,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     parse: ([project = "", intention = ""]) => ({ name: "pomodoro", project, intention }),
   },
   stop: { args: [], parse: () => ({ name: "stop" }) },
+  close: { args: [], parse: () => ({ name: "close" }) },
 };
 
 /** Whether remex takes `line` as a command, and not as chat: "  /quit" is one. */

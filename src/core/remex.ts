@@ -1,10 +1,12 @@
 // What remex shows and what a typed line does. The screen reads the state
 // through snapshot() and subscribe(), and sends each typed line to submit().
 
-import { type Clock, clockTime, type Day, dayOf } from "../shared/day.ts";
+import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
+import { closeFactsBlock, type ProjectDay } from "./closeFacts.ts";
 import type { Coach, TurnResult } from "./coach.ts";
 import { factsBlock, type Message } from "./coachMessages.ts";
-import { projectFile } from "./files.ts";
+import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
+import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type ProjectName, type Settings } from "./config.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
@@ -86,7 +88,9 @@ export interface Host {
   quit(): void;
   /** Reads one repo's facts from GitHub. */
   readFacts(repo: RepoSlug): Promise<FactsResult>;
-  coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile">;
+  /** Reads what happened in one repo from `from` to `to`, against the milestone with that number. */
+  readDayWork(repo: RepoSlug, range: { milestone: number | null; from: Date; to: Date }): Promise<DayWorkResult>;
+  coach: Pick<Coach, "turn" | "transcript" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile" | "readFile">;
   pomodoros: Pick<PomodoroStore, "entries" | "record" | "running" | "saveRunning">;
   /** Asks the terminal to show a desktop notification. */
   notify: SendNotification;
@@ -130,6 +134,8 @@ export class Remex {
 
   /** The greeting that runs now, if any: a typed line waits for it. */
   #greeting: Promise<void> | null = null;
+  /** Settles when every coach turn started so far has ended. */
+  #turnsDone: Promise<unknown> = Promise.resolve();
 
   /** `lines` show before the start lines, such as today's conversation so far. */
   private constructor(host: Host, startup: Startup, lines: ChatLine[]) {
@@ -240,11 +246,80 @@ export class Remex {
   }
 
   /** Sends one line to the coach. The chat shows it as the user's line. */
-  async #talk(text: string): Promise<void> {
+  #talk(text: string): Promise<void> {
     const at = this.#host.clock.now();
     this.#add({ kind: "you", text });
-    await this.#greet();
-    await this.#coachTurn({ kind: "you", text, at, facts: this.#factsBlock() });
+    const talk = (async () => {
+      await this.#greet();
+      await this.#coachTurn({ kind: "you", text, at, facts: this.#factsBlock() });
+    })();
+    // Counted at once, though its turn starts after the greeting: a /close
+    // typed right after it must wait for it.
+    this.#turnsDone = Promise.all([this.#turnsDone, talk]);
+    return talk;
+  }
+
+  /**
+   * /close: reads the facts of the day, then the coach closes it with the
+   * developer. The opening, if the day still needs one, comes first.
+   */
+  async #close(): Promise<void> {
+    if (this.#state.projects.length === 0) {
+      this.#add({ kind: "error", text: "no projects in the config: there is no day to close" });
+      return;
+    }
+    const at = this.#host.clock.now();
+    const day = dayOf(at);
+    this.#add({ kind: "note", text: `closing the day ${day}: reading the pomodoros and GitHub...` });
+    // The turns before it may still save the plan: read the day's file after them.
+    // A day not opened yet is closed without its opening, which would ask for a plan.
+    await Promise.all([this.#turnsDone, this.#greeting, this.refreshFacts()]);
+    let message: Message;
+    try {
+      message = await this.#closeMessage(day, at);
+    } catch (err) {
+      this.#add({ kind: "error", text: `cannot close the day: ${(err as Error).message}` });
+      return;
+    }
+    const result = await this.#coachTurn(message);
+    if (result.ok && (await this.#host.coach.dayStatus(day)) === "new") await this.#host.coach.setDayStatus(day, "open");
+  }
+
+  /** The close message for `day`: its pomodoros, its GitHub work, and its file. */
+  async #closeMessage(day: Day, at: Date): Promise<Message> {
+    const { from, to } = dayRange(day);
+    const [entries, file, github] = await Promise.all([
+      this.#host.pomodoros.entries(day),
+      this.#host.coach.readFile(dayFile(day)),
+      this.#readDayGithub(from, to),
+    ]);
+    const plan = file === null ? null : partOf(file, "Plan");
+    const { projects } = this.#state;
+    const dayFacts = closeFactsBlock({ day, projects, entries, github, plan, timer: this.#state.timer });
+    for (const [name, project] of github) {
+      if (project.kind === "read" && !project.work.ok) {
+        this.#add({ kind: "error", text: `cannot read the day of ${name} from GitHub: ${project.work.error}` });
+      }
+    }
+    return { kind: "close", at, facts: this.#factsBlock(), day, dayFacts, closed: file !== null && isClosed(file) };
+  }
+
+  /** What each project did on GitHub from `from` to `to`, all read at the same time. A failed read is a value. */
+  async #readDayGithub(from: Date, to: Date): Promise<Map<ProjectName, ProjectDay>> {
+    const days = await Promise.all(
+      this.#state.projects.map(async ({ name, repo }): Promise<[ProjectName, ProjectDay]> => {
+        if (repo.kind === "problem") return [name, { kind: "no repo", note: repo.note }];
+        // The current milestone is the one of the last facts read.
+        const facts = this.#state.facts.get(name);
+        const current = facts?.kind === "known" ? facts.facts.milestone : undefined;
+        const milestone = current === undefined ? "unknown" : current === null ? "none" : { title: current.title };
+        const work = await this.#host
+          .readDayWork(repo.repo, { milestone: current?.number ?? null, from, to })
+          .catch((err): DayWorkResult => ({ ok: false, error: String(err) }));
+        return [name, { kind: "read", milestone, work }];
+      }),
+    );
+    return new Map(days);
   }
 
   /** The facts block as of now, for the coach. */
@@ -258,7 +333,13 @@ export class Remex {
    * runs, the status bar says the coach is thinking. A failure shows as an
    * error line, unless remex is quitting.
    */
-  async #coachTurn(message: Message): Promise<TurnResult> {
+  #coachTurn(message: Message): Promise<TurnResult> {
+    const turn = this.#runCoachTurn(message);
+    this.#turnsDone = Promise.all([this.#turnsDone, turn]);
+    return turn;
+  }
+
+  async #runCoachTurn(message: Message): Promise<TurnResult> {
     this.#set({ turnsRunning: this.#state.turnsRunning + 1 });
     // The index of this turn's coach line, once the first text arrived.
     let at: number | null = null;
@@ -300,6 +381,9 @@ export class Remex {
         return;
       case "stop":
         this.#stopTimer();
+        return;
+      case "close":
+        void this.#close();
         return;
       default:
         return command satisfies never;

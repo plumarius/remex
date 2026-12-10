@@ -3,7 +3,7 @@ import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { RepoSlug } from "./repo.ts";
-import { type Gh, readFacts, spawnGh } from "./github.ts";
+import { type Gh, readDayWork, readFacts, spawnGh } from "./github.ts";
 
 const repo = "me/honk" as RepoSlug;
 
@@ -100,4 +100,67 @@ test("a gh that hangs is stopped, and says so", async () => {
   await Bun.write(hang, "#!/bin/sh\nsleep 5\n");
   await chmod(hang, 0o755);
   expect(await spawnGh(hang, 100)(["api", "x"])).toEqual({ ok: false, error: `'${hang}' did not answer within 0.1 seconds` });
+});
+
+// The work of one day, for /close. The day 2026-12-09 runs from 04:00 to
+// 04:00 local time.
+const FROM = new Date(2026, 11, 9, 4, 0);
+const TO = new Date(2026, 11, 10, 4, 0);
+
+/** A merged pull request in the search answer: its own milestone, and the milestones of the issues it closes. */
+const pr = (milestone: number | null, closes: (number | null)[] = [], issueRepo = "me/honk") => ({
+  milestone: milestone === null ? null : { number: milestone },
+  closingIssuesReferences: {
+    nodes: closes.map((m) => ({ repository: { nameWithOwner: issueRepo }, milestone: m === null ? null : { number: m } })),
+  },
+});
+
+test("a pull request belongs to the milestone when it has it, or when an issue it closes has it", async () => {
+  const gh = fakeGh({
+    // The last one closes an issue of another repo, whose milestone 5 is another milestone.
+    graphql: { data: { search: { issueCount: 5, nodes: [pr(5), pr(null, [5]), pr(null, [7, null]), pr(7), pr(null, [5], "other/lib")] } } },
+    "/issues": [
+      { number: 1, closed_at: new Date(2026, 11, 9, 10, 0).toISOString() },
+      { number: 2, closed_at: new Date(2026, 11, 9, 3, 0).toISOString() },
+      { number: 3, closed_at: new Date(2026, 11, 9, 23, 0).toISOString(), pull_request: {} },
+      { number: 4, closed_at: new Date(2026, 11, 10, 3, 59).toISOString() },
+    ],
+  });
+  expect(await readDayWork(gh, repo, { milestone: 5, from: FROM, to: TO })).toEqual({
+    ok: true,
+    work: { merged: 5, inMilestone: 2, issuesClosed: 2 },
+  });
+
+  const [search, issues] = gh.calls;
+  // The range is the remex day in UTC, and ends one second before the next day.
+  const q = search?.find((arg) => arg.startsWith("q="));
+  expect(q).toBe(
+    `q=repo:me/honk is:pr is:merged merged:${FROM.toISOString().slice(0, 19)}+00:00..${new Date(TO.getTime() - 1000).toISOString().slice(0, 19)}+00:00`,
+  );
+  expect(issues).toEqual(["api", `repos/me/honk/issues?milestone=5&state=closed&since=${FROM.toISOString()}&per_page=100`]);
+});
+
+test("without a milestone, no pull request belongs to one, and no issues are read", async () => {
+  const gh = fakeGh({ graphql: { data: { search: { issueCount: 2, nodes: [pr(null), pr(null, [3])] } } } });
+  expect(await readDayWork(gh, repo, { milestone: null, from: FROM, to: TO })).toEqual({
+    ok: true,
+    work: { merged: 2, inMilestone: 0, issuesClosed: 0 },
+  });
+  expect(gh.calls).toHaveLength(1);
+});
+
+test("a failed read or an answer of another shape is an error", async () => {
+  expect(await readDayWork(fakeGh({}), repo, { milestone: null, from: FROM, to: TO })).toEqual({ ok: false, error: "HTTP 404" });
+  expect(await readDayWork(fakeGh({ graphql: { data: {} } }), repo, { milestone: null, from: FROM, to: TO })).toEqual({
+    ok: false,
+    error: "unexpected search answer from GitHub for 'me/honk'",
+  });
+});
+
+test("a failed read of the closed issues keeps the merged pull requests", async () => {
+  const gh = fakeGh({ graphql: { data: { search: { issueCount: 1, nodes: [pr(5)] } } } });
+  expect(await readDayWork(gh, repo, { milestone: 5, from: FROM, to: TO })).toEqual({
+    ok: true,
+    work: { merged: 1, inMilestone: 1, issuesClosed: { error: "HTTP 404" } },
+  });
 });

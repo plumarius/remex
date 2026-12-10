@@ -27,3 +27,15 @@ _Avoid_: session, focus block, sprint
 The minutes of a day's pomodoros, finished and cut, added up per project.
 The pomodoro record in `REMEX_DIR/pomodoros/` is its one owner.
 _Avoid_: work time, tracked time
+
+**Close of the day**:
+What `/close` does: the coach sets the facts of the day (focused time, pull
+requests merged, issues closed) next to the plan of the morning, asks how the
+developer saw the day, and saves the record under "What happened" in the
+day's file. A day with that part is closed.
+_Avoid_: retro, review, end-of-day report
+
+**Resume note**:
+For one project, where to restart and what is left, written at the close of
+the day. The next opening reads it.
+_Avoid_: handoff, todo
