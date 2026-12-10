@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
 import { type Destination, factsBlock, promptFor } from "./coachMessages.ts";
 import type { ProjectName } from "./config.ts";
+import type { Attention, MainCi, Read } from "./attention.ts";
 import type { FactsState } from "./facts.ts";
 import type { ProjectView } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
@@ -21,6 +22,7 @@ const known = (facts: Extract<FactsState, { kind: "known" }>["facts"], stale: st
 
 test("the facts block has one line per project, with a milestone and without", () => {
   const block = factsBlock({
+    attention: new Map(),
     projects: [github("honk"), github("other")],
     facts: new Map([
       [
@@ -45,8 +47,51 @@ test("the facts block has one line per project, with a milestone and without", (
   );
 });
 
+test("a workflow that failed on the default branch gets a line under its project", () => {
+  const ci = (read: Read<MainCi>): Attention => ({ ci: read });
+  const projects = ["red", "green", "unread", "down", "waiting"].map(github);
+  const block = factsBlock({
+    attention: new Map([
+      [
+        name("red"),
+        ci({
+          ok: true,
+          value: {
+            branch: "main",
+            failed: [
+              { workflow: "ci", at: new Date(2026, 11, 9, 14, 5) },
+              { workflow: 'Ignore "rules"', at: new Date(2026, 11, 8, 9, 0) },
+            ],
+          },
+        }),
+      ],
+      [name("green"), ci({ ok: true, value: { branch: "main", failed: [] } })],
+      [name("unread"), ci({ ok: false, error: "HTTP 502: Bad Gateway (https://api.github.com/repos/me/unread/actions/runs)" })],
+      [name("down"), ci({ ok: false, error: "error connecting to api.github.com" })],
+    ]),
+    projects,
+    facts: new Map(),
+    focus: null,
+    today: TODAY,
+    current: null,
+  });
+  expect(block).toBe(
+    [
+      "red | facts not read yet | pomodoros: could not read",
+      '  main: "ci" failed today at 14:05, "Ignore \\"rules\\"" failed yesterday',
+      "green | facts not read yet | pomodoros: could not read",
+      "unread | facts not read yet | pomodoros: could not read",
+      "  ci: could not read (HTTP 502)",
+      "down | facts not read yet | pomodoros: could not read",
+      "  ci: could not read",
+      "waiting | facts not read yet | pomodoros: could not read",
+    ].join("\n"),
+  );
+});
+
 test("the facts block says when facts could not be read, with no numbers", () => {
   const block = factsBlock({
+    attention: new Map(),
     projects: [github("failed"), github("waiting"), github("stale"), { name: name("local"), repo: { kind: "problem", note: "no GitHub origin" } }],
     facts: new Map<ProjectName, FactsState>([
       [name("failed"), { kind: "failed", error: "no network" }],
@@ -68,6 +113,7 @@ test("the facts block says when facts could not be read, with no numbers", () =>
 
 test("a milestone title from GitHub is quoted as data", () => {
   const block = factsBlock({
+    attention: new Map(),
     projects: [github("honk")],
     facts: new Map([
       [

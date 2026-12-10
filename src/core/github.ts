@@ -2,8 +2,9 @@
 // a read: remex never writes to GitHub.
 
 import type { Day } from "../shared/day.ts";
+import { type Attention, failedWorkflows, type MainCi, type Read, type Run, type WorkflowRuns } from "./attention.ts";
 import { currentMilestone, type FactsResult, type Milestone } from "./facts.ts";
-import type { RepoSlug } from "./repo.ts";
+import { type RepoSlug, sameRepo } from "./repo.ts";
 
 /** Runs `gh` with `args`. Passed in, so tests never call the real `gh`. */
 export type Gh = (args: string[]) => Promise<{ ok: true; stdout: string } | { ok: false; error: string }>;
@@ -76,6 +77,83 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
   if (parsed === null) return { ok: false, error: `unexpected milestones from GitHub for '${repo}'` };
   const lastChange = commits.ok ? parseLastChange(commits.data) : null;
   return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange } };
+}
+
+/** What needs attention in `repo`. Each read fails on its own. */
+export async function readAttention(gh: Gh, repo: RepoSlug): Promise<Attention> {
+  return { ci: await readMainCi(gh, repo) };
+}
+
+/**
+ * CI on the default branch of `repo`: the branch's name and the active
+ * workflows first, then the newest runs of each workflow on the branch, all
+ * workflows at the same time. A workflow that was removed or disabled is not
+ * active, so its old runs do not count.
+ */
+async function readMainCi(gh: Gh, repo: RepoSlug): Promise<Read<MainCi>> {
+  const [about, listed] = await Promise.all([api(gh, `repos/${repo}`), api(gh, `repos/${repo}/actions/workflows?per_page=100`)]);
+  if (!about.ok) return about;
+  if (!listed.ok) return listed;
+  const branch = (about.data as { default_branch?: unknown } | null)?.default_branch;
+  if (typeof branch !== "string") return { ok: false, error: `unexpected repo from GitHub for '${repo}'` };
+  const workflows = parseWorkflows(listed.data);
+  if (workflows === null) return { ok: false, error: `unexpected workflows from GitHub for '${repo}'` };
+  const answers = await Promise.all(
+    workflows.map(async ({ id, name }) => ({
+      name,
+      answer: await api(gh, `repos/${repo}/actions/workflows/${id}/runs?branch=${encodeURIComponent(branch)}&per_page=10&exclude_pull_requests=true`),
+    })),
+  );
+  const withRuns: WorkflowRuns[] = [];
+  for (const { name, answer } of answers) {
+    if (!answer.ok) return answer;
+    const runs = parseRuns(answer.data);
+    if (runs === null) return { ok: false, error: `unexpected workflow runs from GitHub for '${repo}'` };
+    withRuns.push({ name, runs });
+  }
+  return { ok: true, value: { branch, failed: failedWorkflows(withRuns, repo) } };
+}
+
+/** The active workflows of a GitHub answer, or null when it is not a list of workflows. */
+function parseWorkflows(data: unknown): { id: number; name: string }[] | null {
+  const list = (data as { workflows?: unknown } | null)?.workflows;
+  if (!Array.isArray(list)) return null;
+  const workflows: { id: number; name: string }[] = [];
+  for (const w of list) {
+    if (typeof w?.id !== "number" || typeof w.name !== "string" || typeof w.state !== "string") return null;
+    if (w.state === "active") workflows.push({ id: w.id, name: w.name });
+  }
+  return workflows;
+}
+
+/**
+ * The runs of a GitHub answer, or null when it is not a list of runs. One run
+ * of another shape makes the whole answer unknown: skipping it would let an
+ * older run stand for the newest.
+ */
+function parseRuns(data: unknown): Run[] | null {
+  const list = (data as { workflow_runs?: unknown } | null)?.workflow_runs;
+  if (!Array.isArray(list)) return null;
+  const runs: Run[] = [];
+  for (const r of list) {
+    if (
+      typeof r?.status !== "string" ||
+      typeof r.event !== "string" ||
+      typeof r.updated_at !== "string" ||
+      (r.conclusion !== null && typeof r.conclusion !== "string")
+    ) {
+      return null;
+    }
+    runs.push({
+      status: r.status,
+      conclusion: r.conclusion,
+      event: r.event,
+      // A run from a fork that was deleted has no head repository: it is not this repo's.
+      headRepo: typeof r.head_repository?.full_name === "string" ? r.head_repository.full_name : "",
+      updatedAt: new Date(r.updated_at),
+    });
+  }
+  return runs;
 }
 
 /** The milestones of a GitHub API answer, or null when it is not a list of milestones. */
@@ -196,9 +274,8 @@ function parseMerged(data: unknown, repo: RepoSlug, milestone: number | null): {
   if (typeof search?.issueCount !== "number" || !Array.isArray(search.nodes)) return null;
   const has = (node: SearchNode) => milestone !== null && node?.milestone?.number === milestone;
   // A pull request can close an issue in another repo, where the same number
-  // is another milestone. GitHub's repo names ignore case.
-  const ownIssue = (issue: SearchNode) =>
-    String(issue?.repository?.nameWithOwner ?? "").toLowerCase() === repo.toLowerCase() && has(issue);
+  // is another milestone.
+  const ownIssue = (issue: SearchNode) => sameRepo(String(issue?.repository?.nameWithOwner ?? ""), repo) && has(issue);
   const prs = search.nodes as SearchNode[];
   const inMilestone = prs.filter((pr) => has(pr) || (pr?.closingIssuesReferences?.nodes ?? []).some(ownIssue)).length;
   return { merged: search.issueCount, inMilestone };

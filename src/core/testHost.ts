@@ -1,6 +1,7 @@
 // A Host for tests: a fixed clock, GitHub facts from a table, and a coach that
 // says back what it got.
 
+import type { Attention } from "./attention.ts";
 import type { TranscriptEntry } from "./coach.ts";
 import type { Message } from "./coachMessages.ts";
 import type { DayStatus } from "./files.ts";
@@ -25,6 +26,7 @@ export function testHost(
   pomodoroEntries: PomodoroEntry[];
   running: Running | null;
   notifications: { title: string; body: string }[];
+  attention: Record<string, Attention>;
   dayWork: Record<string, DayWorkResult>;
   dayWorkCalls: { repo: string; milestone: number | null; from: Date; to: Date }[];
   fileTexts: Record<string, string>;
@@ -54,6 +56,10 @@ export function testHost(
     clock: { now: () => host.now },
     quit: () => {},
     readFacts: async (repo: string) => facts[repo] ?? { ok: false as const, error: `no facts for '${repo}'` },
+    /** What readAttention answers, by repo. A repo not in it has a green main. */
+    attention: {} as Record<string, Attention>,
+    readAttention: async (repo: string): Promise<Attention> =>
+      host.attention[repo] ?? { ci: { ok: true, value: { branch: "main", failed: [] } } },
     /** What readDayWork answers, by repo, and each call it got. */
     dayWork: {} as Record<string, DayWorkResult>,
     dayWorkCalls: [] as { repo: string; milestone: number | null; from: Date; to: Date }[],

@@ -9,6 +9,7 @@ import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type PomodoroSettings, type ProjectName } from "./config.ts";
+import type { Attention } from "./attention.ts";
 import { type FactsResult, type FactsState, nextFactsState } from "./facts.ts";
 import {
   catchUp,
@@ -48,6 +49,8 @@ export interface RemexState {
   readonly projects: readonly ProjectView[];
   /** The GitHub facts of each project that has a GitHub repo. A project not in it is still being read. */
   readonly facts: ReadonlyMap<ProjectName, FactsState>;
+  /** What needs attention in each project that has a GitHub repo, from the last read. Only the coach sees it. */
+  readonly attention: ReadonlyMap<ProjectName, Attention>;
   /** The remex day of the last read, for lines such as "due in 30 days". */
   readonly today: Day;
   /** How many coach turns run now: more than 0 means the coach is thinking. */
@@ -72,6 +75,7 @@ function startState(startup: Startup, now: Date, saved: string | null): RemexSta
     lines: [],
     projects: [],
     facts: new Map(),
+    attention: new Map(),
     today,
     turnsRunning: 0,
     timer: { kind: "idle" } as const,
@@ -103,6 +107,8 @@ export interface Host {
   quit(): void;
   /** Reads one repo's facts from GitHub. */
   readFacts(repo: RepoSlug): Promise<FactsResult>;
+  /** Reads what needs attention in one repo. Each part fails on its own, as a value. */
+  readAttention(repo: RepoSlug): Promise<Attention>;
   /** Reads what happened in one repo from `from` to `to`, against the milestone with that number. */
   readDayWork(repo: RepoSlug, range: { milestone: number | null; from: Date; to: Date }): Promise<DayWorkResult>;
   coach: Pick<
@@ -241,11 +247,15 @@ export class Remex {
   async #refreshProject({ name, repo }: ProjectView): Promise<void> {
     if (repo.kind !== "github") return;
     // A read that throws, such as a bug in parsing, shows on screen like a failed read.
-    const read = await this.#host.readFacts(repo.repo).catch((err): FactsResult => ({ ok: false, error: String(err) }));
+    const [read, needs] = await Promise.all([
+      this.#host.readFacts(repo.repo).catch((err): FactsResult => ({ ok: false, error: String(err) })),
+      this.#host.readAttention(repo.repo).catch((err): Attention => ({ ci: { ok: false, error: String(err) } })),
+    ]);
     const now = this.#host.clock.now();
     const facts = new Map(this.#state.facts);
     facts.set(name, nextFactsState(this.#state.facts.get(name) ?? { kind: "reading" }, read, now));
-    this.#set({ facts, today: dayOf(now) });
+    const attention = new Map(this.#state.attention).set(name, needs);
+    this.#set({ facts, attention, today: dayOf(now) });
   }
 
   /**
@@ -411,8 +421,8 @@ export class Remex {
    */
   async #factsBlock(today: Day): Promise<string> {
     const focus = await this.#readFocus(today);
-    const { projects, facts, current } = this.#state;
-    return factsBlock({ projects, facts, focus, today, current });
+    const { projects, facts, attention, current } = this.#state;
+    return factsBlock({ projects, facts, attention, focus, today, current });
   }
 
   /**

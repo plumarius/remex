@@ -3,7 +3,7 @@ import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { RepoSlug } from "./repo.ts";
-import { type Gh, readDayWork, readFacts, spawnGh } from "./github.ts";
+import { type Gh, readAttention, readDayWork, readFacts, spawnGh } from "./github.ts";
 
 const repo = "me/honk" as RepoSlug;
 
@@ -13,7 +13,8 @@ function fakeGh(answers: Record<string, unknown>): Gh & { calls: string[][] } {
   const gh = async (args: string[]) => {
     calls.push(args);
     const path = args[1] ?? "";
-    const key = Object.keys(answers).find((k) => path.includes(k));
+    // A key that is the whole path wins, such as "repos/me/honk" for the repo itself.
+    const key = path in answers ? path : Object.keys(answers).find((k) => k.startsWith("/") && path.includes(k));
     return key ? { ok: true as const, stdout: JSON.stringify(answers[key]) } : { ok: false as const, error: "HTTP 404" };
   };
   return Object.assign(gh, { calls });
@@ -49,6 +50,59 @@ test("remex makes only read-only API calls", async () => {
 test("a repo with no milestone and no commits", async () => {
   const gh = fakeGh({ "/milestones": [], "/commits": [] });
   expect(await readFacts(gh, repo)).toEqual({ ok: true, facts: { milestone: null, lastChange: null } });
+});
+
+/** The default branch "main", with one active workflow "ci" and no runs read yet. */
+const MAIN = {
+  "repos/me/honk": { default_branch: "main" },
+  "/actions/workflows?": { workflows: [{ id: 1, name: "ci", state: "active" }] },
+};
+
+/** One run as the GitHub API gives it: on me/honk, from a push, passed. */
+function run(overrides: Record<string, unknown> = {}) {
+  return {
+    status: "completed",
+    conclusion: "success",
+    event: "push",
+    head_repository: { full_name: "me/honk" },
+    updated_at: "2026-12-09T13:00:00Z",
+    ...overrides,
+  };
+}
+
+test("CI is read on the default branch, whatever its name, for each active workflow", async () => {
+  const gh = fakeGh({
+    "repos/me/honk": { default_branch: "trunk" },
+    "/actions/workflows?": {
+      workflows: [
+        { id: 1, name: "ci", state: "active" },
+        { id: 2, name: "old ci", state: "disabled_manually" },
+        { id: 3, name: "release", state: "active" },
+      ],
+    },
+    "/workflows/1/runs": { workflow_runs: [run({ conclusion: "failure" })] },
+    "/workflows/3/runs": { workflow_runs: [run()] },
+  });
+  expect(await readAttention(gh, repo)).toEqual({
+    ci: { ok: true, value: { branch: "trunk", failed: [{ workflow: "ci", at: new Date("2026-12-09T13:00:00Z") }] } },
+  });
+  const paths = gh.calls.map((args) => args[1]);
+  expect(paths).toContain("repos/me/honk/actions/workflows/1/runs?branch=trunk&per_page=10&exclude_pull_requests=true");
+  // A disabled workflow's old runs do not count: they are not read.
+  expect(paths.some((path) => path?.includes("/workflows/2/"))).toBe(false);
+  for (const args of gh.calls) {
+    expect(args[0]).toBe("api");
+    expect(args).not.toContain("--method");
+  }
+});
+
+test("a CI read that fails says why", async () => {
+  expect(await readAttention(fakeGh(MAIN), repo)).toEqual({ ci: { ok: false, error: "HTTP 404" } });
+});
+
+test("a run of the wrong shape makes the CI read fail, so an older run cannot stand for it", async () => {
+  const gh = fakeGh({ ...MAIN, "/workflows/1/runs": { workflow_runs: [{ status: "completed" }, run({ conclusion: "failure" })] } });
+  expect(await readAttention(gh, repo)).toEqual({ ci: { ok: false, error: "unexpected workflow runs from GitHub for 'me/honk'" } });
 });
 
 test("a failed call is a failed read, with gh's message", async () => {

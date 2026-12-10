@@ -6,9 +6,12 @@
 // - remex-demo/big has two open milestones and a commit from today. Today it
 //   merged 3 pull requests: one with the milestone "Hosted demo", one that
 //   closes an issue of it, one with neither; and 1 issue of it was closed.
-// - Every other repo has no milestone, a commit from 14 days ago, and nothing
-//   merged today.
+//   On its default branch, main, the newest run of the workflow "ci" failed
+//   2 hours ago, and "release" passed. "old ci" is disabled.
+// - Every other repo has no milestone, a commit from 14 days ago, nothing
+//   merged today, and a green main.
 // - FAKEGH_FAIL=1 makes every call fail, as with no network.
+// - FAKEGH_FAIL_CI=1 makes only the read of the workflow runs fail, with HTTP 502.
 
 const [command, path = ""] = process.argv.slice(2);
 
@@ -34,10 +37,34 @@ if (path === "graphql") {
   answer({ data: { search: { issueCount: merged.length, nodes: merged } } });
 }
 
-const route = /^repos\/([\w.-]+\/[\w.-]+)\/(milestones|commits|issues)\b/.exec(path);
+const route = /^repos\/([\w.-]+\/[\w.-]+)(?:\/(milestones|commits|issues|actions\/workflows(?:\/(\d+)\/runs)?)\b|$)/.exec(path);
 if (!route) fail(`fakegh: no answer for 'gh api ${path}'`);
-const [, repo, what] = route;
+const [, repo, what = "repo", workflow] = route;
 const big = repo === "remex-demo/big";
+
+if (what === "repo") answer({ default_branch: "main" });
+if (what === "actions/workflows") {
+  answer({
+    workflows: [
+      { id: 1, name: "ci", state: "active" },
+      { id: 2, name: "release", state: "active" },
+      { id: 3, name: "old ci", state: "disabled_manually" },
+    ],
+  });
+}
+if (workflow !== undefined) {
+  if (process.env.FAKEGH_FAIL_CI) fail("gh: Server Error (HTTP 502)");
+  const run = (conclusion: string, hoursAgo: number) => ({
+    status: "completed",
+    conclusion,
+    event: "push",
+    head_repository: { full_name: repo },
+    updated_at: daysFromNow(-hoursAgo / 24),
+  });
+  // In big, the newest run of "ci" failed 2 hours ago. Everything else passed.
+  const runs = workflow === "1" && big ? [run("failure", 2), run("success", 5)] : [run("success", 24)];
+  answer({ workflow_runs: runs });
+}
 
 if (what === "milestones") {
   answer(
