@@ -941,6 +941,8 @@ async function startWithIssues() {
   return { host, remex };
 }
 
+const newProjectOf = (message: Message | undefined): unknown => (message?.kind === "you" ? message.newProject : "not a typed line");
+
 const issuesOf = (message: Message | undefined) => (message?.kind === "you" || message?.kind === "opening" ? message.issues : "not a message with issues");
 
 test("the opening carries the open issues of the current project's milestone only", async () => {
@@ -971,45 +973,14 @@ test("after a switch, the next message carries the new project's list once", asy
     'remex, milestone "Next step", open issues (1 of 1, oldest first):\n  #7 "List the issues"',
     null,
   ]);
+  // The new current project is named once too: the coach knows honk from the opening.
+  expect(host.messages.map(newProjectOf)).toEqual(["not a typed line", "remex", null]);
   // A switch back carries the list again: it may have changed since.
   remex.selectProject("honk");
   remex.submit("third");
   await settle();
   expect(issuesOf(host.messages[3])).toBe('honk, milestone "Hosted honk", open issues (1 of 1, oldest first):\n  #7 "Add a theme"');
-});
-
-const newProjectOf = (message: Message | undefined): unknown => (message?.kind === "you" ? message.newProject : "not a typed line");
-
-test("after a switch, the next line names the new current project once; the project of the opening is known", async () => {
-  const { host, remex } = await startWithIssues();
-  await remex.open();
-  remex.selectProject("remex");
-  remex.submit("first");
-  await settle();
-  remex.submit("second");
-  await settle();
-  remex.selectProject("honk");
-  remex.submit("third");
-  await settle();
-  expect(host.messages.slice(1).map(newProjectOf)).toEqual(["remex", null, null]);
-});
-
-test("two lines typed at once name the new project once; a turn that fails names it again", async () => {
-  const { host, remex } = await startWithIssues();
-  await remex.open();
-  remex.selectProject("remex");
-  const results: TurnResult[] = [{ ok: false, error: "no network" }, { ok: true, text: "ok" }, { ok: true, text: "ok" }];
-  const sent: unknown[] = [];
-  host.coach.turn = async ({ message }) => {
-    sent.push(newProjectOf(message));
-    return results.shift()!;
-  };
-  remex.submit("one");
-  remex.submit("two");
-  await settle();
-  remex.submit("three");
-  await settle();
-  expect(sent).toEqual(["remex", null, "remex"]);
+  expect(newProjectOf(host.messages[3])).toBeNull();
 });
 
 test("a start on a day already open: the coach knows the current project from earlier today", async () => {
@@ -1075,8 +1046,10 @@ test("two lines typed at once send the list once; a turn that fails sends it aga
   remex.selectProject("remex");
   const results: TurnResult[] = [{ ok: false, error: "no network" }, { ok: true, text: "ok" }, { ok: true, text: "ok" }];
   const sent: (string | null)[] = [];
+  const named: unknown[] = [];
   host.coach.turn = async ({ message }) => {
     sent.push(issuesOf(message));
+    named.push(newProjectOf(message));
     return results.shift()!;
   };
   remex.submit("one");
@@ -1086,6 +1059,7 @@ test("two lines typed at once send the list once; a turn that fails sends it aga
   await settle();
   const list = 'remex, milestone "Next step", open issues (1 of 1, oldest first):\n  #7 "List the issues"';
   expect(sent).toEqual([list, null, list]);
+  expect(named).toEqual(["remex", null, "remex"]);
 });
 
 test("when the facts cannot be read, the list fails too: no older milestone stands in", async () => {

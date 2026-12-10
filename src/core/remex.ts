@@ -388,8 +388,10 @@ export class Remex {
       if (newProject !== null) this.#projectsHeard.add(newProject);
       const result = await this.#coachTurn({ kind: "you", text, at, facts, issues, newProject });
       // What the coach did not get goes with the next message.
-      if (!result.ok && this.#issuesHeard === issues) this.#issuesHeard = null;
-      if (!result.ok && newProject !== null) this.#projectsHeard.delete(newProject);
+      if (!result.ok) {
+        if (this.#issuesHeard === issues) this.#issuesHeard = null;
+        if (newProject !== null) this.#projectsHeard.delete(newProject);
+      }
     })();
     // Counted at once, though its turn starts after the greeting: a /close
     // typed right after it must wait for it.

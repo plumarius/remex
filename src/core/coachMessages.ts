@@ -245,7 +245,7 @@ export function promptFor(message: Message): string {
       return [
         facts,
         ...issuesPart(message.issues),
-        ...(message.newProject === null ? [] : [newProjectLine(message.newProject)]),
+        ...newProjectPart(message.newProject),
         `${time} ${message.text}`,
       ].join("\n\n");
     case "opening": {
@@ -273,7 +273,7 @@ export function promptFor(message: Message): string {
         `What the developer decides to do is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
         destination.exists
           ? `${file} says where ${destination.project} is going. Set new ideas against it today.`
-          : `${destination.project} has no ${file} yet. Once the plan is saved, offer to define where ${destination.project} is going, as described in your rules. Make the offer in one sentence. If the developer says "not now", do not offer it again today.`,
+          : `${destination.project} has no ${file} yet. ${destinationOffer(destination.project)}`,
       ].join("\n\n");
     }
     case "welcome back":
@@ -298,14 +298,21 @@ export function promptFor(message: Message): string {
   }
 }
 
+/** The offer to define a missing destination: the same in the opening and after a switch. */
+function destinationOffer(project: ProjectName): string {
+  return `Once the plan is saved, offer to define where ${project} is going, as described in your rules. Make the offer in one sentence. If the developer declines it, do not offer it again today.`;
+}
+
 /**
  * What the coach does about the destination of a project it hears about
- * after the opening, such as after a switch. The coach looks for the file
- * itself: remex reads nothing here, so the lines keep their order.
+ * after the opening, such as after a switch, as a part of a prompt: none
+ * when null. The coach looks for the file itself: remex reads nothing here,
+ * so two lines typed at once keep their order.
  */
-function newProjectLine(project: ProjectName): string {
+function newProjectPart(project: ProjectName | null): string[] {
+  if (project === null) return [];
   const file = projectFile(project);
-  return `${project} is now the current project. Read ${file}, if it exists, and set new ideas against it. If it does not exist, offer in one sentence to define where ${project} is going, as described in your rules, once the plan of the day is saved. If the developer already declined it for ${project} today, do not offer it again.`;
+  return [`${project} is now the current project. Read ${file}, if it exists, and set new ideas against it. If it does not exist: ${destinationOffer(project)}`];
 }
 
 /** The list of open issues as a part of a prompt, right after the facts: none when null. */

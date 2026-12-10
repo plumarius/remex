@@ -280,7 +280,7 @@ test("a typed line from a project new to the coach says what to do about its des
   expect(prompt).toBe(
     [
       "Facts from remex:\nfowl | no milestone",
-      "fowl is now the current project. Read projects/fowl.md, if it exists, and set new ideas against it. If it does not exist, offer in one sentence to define where fowl is going, as described in your rules, once the plan of the day is saved. If the developer already declined it for fowl today, do not offer it again.",
+      "fowl is now the current project. Read projects/fowl.md, if it exists, and set new ideas against it. If it does not exist: Once the plan is saved, offer to define where fowl is going, as described in your rules. Make the offer in one sentence. If the developer declines it, do not offer it again today.",
       "[10:40] hi",
     ].join("\n\n"),
   );
@@ -321,7 +321,7 @@ test("a later start gets a welcome back, not a new opening", () => {
 test("with no destination file, the opening offers to define it once the plan is saved", () => {
   const prompt = promptFor({ kind: "opening", at: AT, facts: "", issues: null, lastDay: null, destination: NO_FILE, leftOpen: null });
   expect(prompt).toContain("honk has no projects/honk.md yet. Once the plan is saved, offer to define where honk is going, as described in your rules. Make the offer in one sentence.");
-  expect(prompt).toContain('If the developer says "not now", do not offer it again today.');
+  expect(prompt).toContain("If the developer declines it, do not offer it again today.");
   expect(prompt).not.toContain("First read context.md and projects/honk.md");
 });
 
