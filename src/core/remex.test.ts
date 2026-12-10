@@ -519,7 +519,7 @@ test("/close uses the current milestone of the facts", async () => {
   const host = testHost({
     "me/honk": {
       ok: true,
-      facts: { milestone: { number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }, lastChange: null },
+      facts: { milestone: { number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }, lastChange: null, ci: { ok: true as const, branch: "main", failed: [] } },
     },
   });
   host.statuses = { ...OPEN };

@@ -6,9 +6,12 @@
 // - remex-demo/big has two open milestones and a commit from today. Today it
 //   merged 3 pull requests: one with the milestone "Hosted demo", one that
 //   closes an issue of it, one with neither; and 1 issue of it was closed.
-// - Every other repo has no milestone, a commit from 14 days ago, and nothing
-//   merged today.
+//   On its default branch, main, the newest run of "ci" failed 2 hours ago,
+//   and "release" passed.
+// - Every other repo has no milestone, a commit from 14 days ago, nothing
+//   merged today, and a green main.
 // - FAKEGH_FAIL=1 makes every call fail, as with no network.
+// - FAKEGH_FAIL_CI=1 makes only the read of the workflow runs fail, with HTTP 502.
 
 const [command, path = ""] = process.argv.slice(2);
 
@@ -34,10 +37,29 @@ if (path === "graphql") {
   answer({ data: { search: { issueCount: merged.length, nodes: merged } } });
 }
 
-const route = /^repos\/([\w.-]+\/[\w.-]+)\/(milestones|commits|issues)\b/.exec(path);
+const route = /^repos\/([\w.-]+\/[\w.-]+)(?:\/(milestones|commits|issues|actions\/runs)\b|$)/.exec(path);
 if (!route) fail(`fakegh: no answer for 'gh api ${path}'`);
-const [, repo, what] = route;
+const [, repo, what = "repo"] = route;
 const big = repo === "remex-demo/big";
+
+if (what === "repo") answer({ default_branch: "main" });
+if (what === "actions/runs") {
+  if (process.env.FAKEGH_FAIL_CI) fail("gh: Server Error (HTTP 502)");
+  const run = (id: number, name: string, conclusion: string, hoursAgo: number) => ({
+    workflow_id: id,
+    name,
+    status: "completed",
+    conclusion,
+    event: "push",
+    head_repository: { full_name: repo },
+    updated_at: daysFromNow(-hoursAgo / 24),
+  });
+  answer({
+    workflow_runs: big
+      ? [run(1, "ci", "failure", 2), run(2, "release", "success", 3), run(1, "ci", "success", 5)]
+      : [run(1, "ci", "success", 24)],
+  });
+}
 
 if (what === "milestones") {
   answer(

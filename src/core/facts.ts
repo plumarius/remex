@@ -1,5 +1,5 @@
-// The facts about each project, from GitHub: its current milestone and its
-// last change. remex gathers them with code, and no model is involved. The
+// The facts about each project, from GitHub: its current milestone, its
+// last change, and CI on its default branch. remex gathers them with code, and no model is involved. The
 // sidebar, the coach's opening and the close of the day all read this shape.
 //
 // The decisions are pure functions of plain values (currentMilestone,
@@ -18,12 +18,28 @@ export interface Milestone {
   closed: number;
 }
 
+/** A workflow whose newest run on the default branch failed. */
+export interface FailedRun {
+  /** The workflow's name, from its file in the repo. */
+  workflow: string;
+  /** When the run ended. */
+  at: Date;
+}
+
+/**
+ * CI on the default branch: the workflows whose newest run there failed, or
+ * why it could not be read. Its own read: when it fails, the other facts
+ * still hold.
+ */
+export type MainCi = { ok: true; branch: string; failed: FailedRun[] } | { ok: false; error: string };
+
 /** What remex knows about one project's repo at one moment. */
 export interface Facts {
   /** The open milestone with the nearest due date, or null when there is none. */
   milestone: Milestone | null;
   /** When the newest commit on the default branch was made, or null for an empty repo. */
   lastChange: Date | null;
+  ci: MainCi;
 }
 
 /**
@@ -92,7 +108,8 @@ export type FactsState =
 
 /**
  * The state after one read. A failed read keeps the last values and marks
- * them stale, so the sidebar can say since when.
+ * them stale, so the sidebar can say since when. CI is the exception: an old
+ * red or green would mislead, so it becomes the read's error.
  */
 export function nextFactsState(
   previous: FactsState,
@@ -100,6 +117,8 @@ export function nextFactsState(
   now: Date,
 ): FactsState {
   if (read.ok) return { kind: "known", facts: read.facts, readAt: now, stale: null };
-  if (previous.kind === "known") return { ...previous, stale: read.error };
+  if (previous.kind === "known") {
+    return { ...previous, facts: { ...previous.facts, ci: { ok: false, error: read.error } }, stale: read.error };
+  }
   return { kind: "failed", error: read.error };
 }

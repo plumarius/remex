@@ -2,7 +2,7 @@
 // a read: remex never writes to GitHub.
 
 import type { Day } from "../shared/day.ts";
-import { currentMilestone, type FactsResult, type Milestone } from "./facts.ts";
+import { currentMilestone, type FactsResult, type FailedRun, type MainCi, type Milestone } from "./facts.ts";
 import type { RepoSlug } from "./repo.ts";
 
 /** Runs `gh` with `args`. Passed in, so tests never call the real `gh`. */
@@ -60,11 +60,12 @@ async function api(gh: Gh, path: string): Promise<{ ok: true; data: unknown } | 
   }
 }
 
-/** The facts of `repo`: two reads, run at the same time. */
+/** The facts of `repo`: three reads, run at the same time. CI on main fails on its own. */
 export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
-  const [milestones, commits] = await Promise.all([
+  const [milestones, commits, ci] = await Promise.all([
     api(gh, `repos/${repo}/milestones?state=open&per_page=100`),
     api(gh, `repos/${repo}/commits?per_page=1`),
+    readMainCi(gh, repo),
   ]);
   if (!milestones.ok) return milestones;
   // For a repo with no commits, GitHub answers the commits call with HTTP 409
@@ -75,7 +76,87 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
   const parsed = parseMilestones(milestones.data);
   if (parsed === null) return { ok: false, error: `unexpected milestones from GitHub for '${repo}'` };
   const lastChange = commits.ok ? parseLastChange(commits.data) : null;
-  return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange } };
+  return { ok: true, facts: { milestone: currentMilestone(parsed), lastChange, ci } };
+}
+
+/** CI on the default branch of `repo`: its name first, then its newest workflow runs. */
+async function readMainCi(gh: Gh, repo: RepoSlug): Promise<MainCi> {
+  const about = await api(gh, `repos/${repo}`);
+  if (!about.ok) return about;
+  const branch = (about.data as { default_branch?: unknown } | null)?.default_branch;
+  if (typeof branch !== "string") return { ok: false, error: `unexpected repo from GitHub for '${repo}'` };
+  const runs = await api(
+    gh,
+    `repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=100&exclude_pull_requests=true`,
+  );
+  if (!runs.ok) return runs;
+  const parsed = parseRuns(runs.data);
+  if (parsed === null) return { ok: false, error: `unexpected workflow runs from GitHub for '${repo}'` };
+  return { ok: true, branch, failed: failedWorkflows(parsed, repo) };
+}
+
+/** A workflow run, as far as remex reads it. */
+export interface Run {
+  workflowId: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  event: string;
+  /** The repo the run's commit comes from, such as "me/honk", or a fork's. */
+  headRepo: string;
+  updatedAt: Date;
+}
+
+/** The conclusions that count as a failure. A cancelled or skipped run does not. */
+const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
+
+/**
+ * The workflows whose newest run in `runs` failed. `runs` is newest first, as
+ * GitHub lists them. A workflow whose newest run is still going adds nothing.
+ * Only runs of `repo` itself count: a pull request from a fork can come from
+ * a branch named "main" too, with workflow names its author chose.
+ */
+export function failedWorkflows(runs: readonly Run[], repo: RepoSlug): FailedRun[] {
+  const seen = new Set<number>();
+  const failed: FailedRun[] = [];
+  for (const run of runs) {
+    if (run.event.startsWith("pull_request") || run.headRepo.toLowerCase() !== repo.toLowerCase()) continue;
+    if (seen.has(run.workflowId)) continue;
+    seen.add(run.workflowId);
+    if (run.status === "completed" && run.conclusion !== null && FAILED.has(run.conclusion)) {
+      failed.push({ workflow: run.name, at: run.updatedAt });
+    }
+  }
+  return failed;
+}
+
+/** The runs of a GitHub answer, or null when it is not a list of runs. A run of another shape is skipped. */
+function parseRuns(data: unknown): Run[] | null {
+  const list = (data as { workflow_runs?: unknown } | null)?.workflow_runs;
+  if (!Array.isArray(list)) return null;
+  const runs: Run[] = [];
+  for (const r of list) {
+    if (
+      typeof r?.workflow_id !== "number" ||
+      typeof r.name !== "string" ||
+      typeof r.status !== "string" ||
+      typeof r.event !== "string" ||
+      typeof r.updated_at !== "string" ||
+      typeof r.head_repository?.full_name !== "string"
+    ) {
+      continue;
+    }
+    runs.push({
+      workflowId: r.workflow_id,
+      name: r.name,
+      status: r.status,
+      conclusion: typeof r.conclusion === "string" ? r.conclusion : null,
+      event: r.event,
+      headRepo: r.head_repository.full_name,
+      updatedAt: new Date(r.updated_at),
+    });
+  }
+  return runs;
 }
 
 /** The milestones of a GitHub API answer, or null when it is not a list of milestones. */

@@ -115,6 +115,7 @@ const facts = (milestone: Partial<Milestone> | null, lastChange: Date) => ({
   facts: {
     milestone: milestone && { number: 1, title: "Hosted honk", due: null, open: 34, closed: 11, ...milestone },
     lastChange,
+    ci: { ok: true as const, branch: "main", failed: [] },
   },
 });
 

@@ -5,7 +5,7 @@
 
 import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
-import { ageLine, dueLine, type FactsState, progressLine } from "./facts.ts";
+import { ageLine, dueLine, type FactsState, type MainCi, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
@@ -43,10 +43,12 @@ export interface Destination {
 }
 
 /**
- * The current project, then one line per project, in the order of the config:
+ * The current project, then one line per project, in the order of the config.
+ * What needs attention goes on lines under its project's line:
  *
  *   current project: honk
  *   honk | milestone "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
+ *     main: "ci" failed today at 14:05
  *   other | no milestone | last commit: 14 days ago | no pomodoro in 90 days
  *
  * `focus` is null when the pomodoro record could not be read.
@@ -65,14 +67,33 @@ export function factsBlock({
   current: ProjectName | null;
 }): string {
   if (projects.length === 0) return "No projects in the config.";
-  const lines = projects.map((project) =>
-    [
-      project.name,
-      ...projectFacts(project, facts.get(project.name), today),
-      ...focusFacts(focus, project.name, today),
-    ].join(" | "),
-  );
+  const lines = projects.flatMap((project) => {
+    const state = facts.get(project.name);
+    const line = [project.name, ...projectFacts(project, state, today), ...focusFacts(focus, project.name, today)];
+    const ci = state?.kind === "known" ? ciLine(state.facts.ci, today) : null;
+    return [line.join(" | "), ...(ci === null ? [] : [`  ${ci}`])];
+  });
   return [...(current === null ? [] : [`current project: ${current}`]), ...lines].join("\n");
+}
+
+/**
+ * 'main: "ci" failed today at 14:05', or "ci: could not read (HTTP 502)", or
+ * null when no workflow failed on the default branch.
+ */
+function ciLine(ci: MainCi, today: Day): string | null {
+  if (!ci.ok) {
+    // gh's whole message can hold text from GitHub's answer: keep only the status.
+    const status = /HTTP \d{3}/.exec(ci.error)?.[0];
+    return status === undefined ? "ci: could not read" : `ci: could not read (${status})`;
+  }
+  if (ci.failed.length === 0) return null;
+  // A workflow's name is text from the repo: JSON quotes it, so it reads as data.
+  const runs = ci.failed.map(({ workflow, at }) => {
+    const day = dayOf(at);
+    const when = day === today ? `today at ${clockTime(at)}` : daysAgoLine(day, today);
+    return `${JSON.stringify(workflow)} failed ${when}`;
+  });
+  return `${ci.branch}: ${runs.join(", ")}`;
 }
 
 /** "7 days: 3h 10m | last pomodoro: yesterday", from the pomodoro record. */
