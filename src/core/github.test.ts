@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Day } from "../shared/day.ts";
 import type { RepoSlug } from "./repo.ts";
-import { createMilestone, type Gh, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./github.ts";
+import { createIssue, createMilestone, type Gh, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./github.ts";
 
 const repo = "me/honk" as RepoSlug;
 
@@ -33,6 +33,11 @@ test("the facts hold the current milestone and the last commit", async () => {
     ok: true,
     facts: {
       milestone: { number: 5, title: "Hosted honk", due: "2027-01-08", open: 34, closed: 11 },
+      // By number, not in GitHub's order.
+      openMilestones: [
+        { number: 5, title: "Hosted honk", due: "2027-01-08", open: 34, closed: 11 },
+        { number: 7, title: "Later", due: null, open: 3, closed: 0 },
+      ],
       lastChange: new Date("2026-12-09T15:00:00Z"),
     },
   } as never);
@@ -62,6 +67,20 @@ test("a new milestone is one POST, with each value as a text field", async () =>
   expect(calls[1]).toEqual(["api", "repos/me/honk/milestones", "--method", "POST", "-f", "title=v0.3", "-f", "description=Later."]);
 });
 
+test("a new issue is one POST: its text as text fields, its milestone as a number", async () => {
+  const calls: string[][] = [];
+  const gh: Gh = async (args) => {
+    calls.push(args);
+    return { ok: true, stdout: JSON.stringify({ number: 63 }) };
+  };
+  expect(await createIssue(gh, repo, { title: "Export as CSV", body: "@etc/passwd\nmore", milestone: 4 })).toEqual({ ok: true, value: 63 });
+  expect(calls).toEqual([["api", "repos/me/honk/issues", "--method", "POST", "-f", "title=Export as CSV", "-f", "body=@etc/passwd\nmore", "-F", "milestone=4"]]);
+  await createIssue(gh, repo, { title: "a", body: "", milestone: null });
+  expect(calls[1]).toEqual(["api", "repos/me/honk/issues", "--method", "POST", "-f", "title=a", "-f", "body="]);
+  const odd: Gh = async () => ({ ok: true, stdout: "{}" });
+  expect(await createIssue(odd, repo, { title: "a", body: "", milestone: null })).toEqual({ ok: false, error: "unexpected answer from GitHub for the new issue in 'me/honk'" });
+});
+
 test("a milestone that cannot be created says why", async () => {
   const failing: Gh = async () => ({ ok: false, error: "gh: Validation Failed (HTTP 422)" });
   expect(await createMilestone(failing, repo, { title: "v0.2", description: "", due: null })).toEqual({ ok: false, error: "gh: Validation Failed (HTTP 422)" });
@@ -74,7 +93,7 @@ test("a milestone that cannot be created says why", async () => {
 
 test("a repo with no milestone and no commits", async () => {
   const gh = fakeGh({ "/milestones": [], "/commits": [] });
-  expect(await readFacts(gh, repo)).toEqual({ ok: true, facts: { milestone: null, lastChange: null } });
+  expect(await readFacts(gh, repo)).toEqual({ ok: true, facts: { milestone: null, openMilestones: [], lastChange: null } });
 });
 
 /** The default branch "main", with one active workflow "ci" and no runs read yet. */
@@ -288,7 +307,7 @@ test("dev/fakegh answers with the open issues of the milestone of remex-demo/big
   expect(read.ok && read.value.oldest.filter((i) => i.author === "outside").map((i) => i.number)).toEqual([5, 8]);
 });
 
-test("dev/fakegh creates a milestone, keeps it with FAKEGH_STATE, and refuses a title the repo has", async () => {
+test("dev/fakegh creates milestones and issues, keeps them with FAKEGH_STATE, and refuses what GitHub refuses", async () => {
   const big = "remex-demo/big" as RepoSlug;
   process.env.FAKEGH_STATE = join(await mkdtemp(join(tmpdir(), "fakegh-")), "state.json");
   try {
@@ -302,6 +321,19 @@ test("dev/fakegh creates a milestone, keeps it with FAKEGH_STATE, and refuses a 
       ok: false,
       error: "gh: Validation Failed (HTTP 422)",
     });
+    // An issue in the new milestone counts in it, and lists among its open issues.
+    expect(await createIssue(gh, big, { title: "Export as CSV", body: "As a file.", milestone: 4 })).toEqual({ ok: true, value: 43 });
+    expect(await createIssue(gh, big, { title: "Sort", body: "", milestone: null })).toEqual({ ok: true, value: 44 });
+    const again = await readFacts(gh, big);
+    expect(again.ok && again.facts.milestone?.open).toBe(1);
+    expect(await readMilestoneIssues(gh, big, 4)).toEqual({
+      ok: true,
+      value: { title: "v0.2", oldest: [{ author: "inside", number: 43, title: "Export as CSV", labels: [] }], total: 1 },
+    });
+    // A milestone the repo does not have, or a title too long for GitHub, fails as on GitHub.
+    const refused = { ok: false as const, error: "gh: Validation Failed (HTTP 422)" };
+    expect(await createIssue(gh, big, { title: "a", body: "", milestone: 9 })).toEqual(refused);
+    expect(await createIssue(gh, big, { title: "a".repeat(257), body: "", milestone: null })).toEqual(refused);
   } finally {
     delete process.env.FAKEGH_STATE;
   }
@@ -328,6 +360,7 @@ test("an empty repo has no last change, and its milestone still shows", async ()
   const result = await readFacts(gh, repo);
   expect(result.ok && result.facts).toEqual({
     milestone: { number: 1, title: "First", due: null, open: 1, closed: 0 },
+    openMilestones: [{ number: 1, title: "First", due: null, open: 1, closed: 0 }],
     lastChange: null,
   } as never);
 });

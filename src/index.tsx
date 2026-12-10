@@ -9,7 +9,7 @@ import { spawnClaude } from "./core/claude.ts";
 import { Coach } from "./core/coach.ts";
 import { systemPrompt } from "./core/coachPrompt.ts";
 import { remexDir } from "./core/config.ts";
-import { createMilestone, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./core/github.ts";
+import { createIssue, createMilestone, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./core/github.ts";
 import { readLocalWork } from "./core/localWork.ts";
 import { PomodoroStore } from "./core/pomodoroStore.ts";
 import { InputHistoryStore } from "./core/inputHistory.ts";
@@ -60,6 +60,7 @@ const remex = await Remex.start(
     readLocalWork: (clone) => readLocalWork(clone, home),
     readDayWork: (repo, range) => readDayWork(gh, repo, range),
     createMilestone: (repo, milestone) => createMilestone(gh, repo, milestone),
+    createIssue: (repo, issue) => createIssue(gh, repo, issue),
     coach,
     pomodoros: new PomodoroStore(dir),
     history: new InputHistoryStore(dir),

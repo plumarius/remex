@@ -22,8 +22,14 @@
 // - FAKEGH_FAIL_ISSUES=1 makes only the read of a milestone's open issues fail, with HTTP 502.
 // - A POST to repos/<repo>/milestones creates a milestone, with the next
 //   number. A title the repo already has fails with HTTP 422, as on GitHub.
-//   With FAKEGH_STATE=<file>, the new milestones are kept in that file, and
-//   later reads of the repo's milestones list them too, with no issues.
+// - A POST to repos/<repo>/issues creates an issue, with the next number. A
+//   milestone the repo does not have, or a title longer than 256 characters,
+//   fails with HTTP 422, as on GitHub.
+// - FAKEGH_FAIL_CREATE_ISSUE=1 makes only the POST of an issue fail, with HTTP 502.
+// - With FAKEGH_STATE=<file>, the new milestones and issues are kept in that
+//   file. Later reads of the repo's milestones list the new milestones and
+//   count the new issues in them. A new milestone's open issues are its new
+//   issues.
 
 const [command, path = ""] = process.argv.slice(2);
 const flag = process.argv.indexOf("--method");
@@ -41,13 +47,15 @@ if (path === "graphql") {
     // The open issues of a milestone, oldest first (github.ts, readMilestoneIssues).
     if (process.env.FAKEGH_FAIL_ISSUES) fail("gh: Server Error (HTTP 502)");
     if (!process.argv.includes("owner=remex-demo") || !process.argv.includes("name=big") || milestone !== "milestone=2") {
-      // A milestone made with FAKEGH_STATE has no issues yet.
+      // A milestone made with FAKEGH_STATE has only the issues made with it.
       const owner = process.argv.find((arg) => arg.startsWith("owner="))?.slice(6);
       const name = process.argv.find((arg) => arg.startsWith("name="))?.slice(5);
-      const state = process.env.FAKEGH_STATE;
-      const saved = state && (await Bun.file(state).exists()) ? await Bun.file(state).json() : {};
-      const made = (saved[`${owner}/${name}`] ?? []).find((m: { number: number }) => `milestone=${m.number}` === milestone);
-      answer({ data: { repository: { milestone: made ? { title: made.title, issues: { totalCount: 0, nodes: [] } } : null } } });
+      const saved = await savedOf(`${owner}/${name}`);
+      const made = saved.milestones.find((m) => `milestone=${m.number}` === milestone);
+      const nodes = saved.issues
+        .filter((i) => made && i.milestone === made.number)
+        .map((i) => ({ number: i.number, title: i.title, authorAssociation: "OWNER", labels: { nodes: [] } }));
+      answer({ data: { repository: { milestone: made ? { title: made.title, issues: { totalCount: nodes.length, nodes } } : null } } });
     }
     const issue = (number: number, title: string, authorAssociation: string, labels: string[]) => ({
       number,
@@ -62,7 +70,9 @@ if (path === "graphql") {
       issue(8, "Crash on an empty config", "CONTRIBUTOR", []),
       ...Array.from({ length: 11 }, (_, i) => issue(10 + i, `Step ${i + 1} of the deploy`, "OWNER", ["ready-for-agent"])),
     ];
-    answer({ data: { repository: { milestone: { title: "Hosted demo", issues: { totalCount: 34, nodes } } } } });
+    // The issues made with FAKEGH_STATE are the newest, so they count but are not among the oldest 15.
+    const made = (await savedOf("remex-demo/big")).issues.filter((i) => i.milestone === 2).length;
+    answer({ data: { repository: { milestone: { title: "Hosted demo", issues: { totalCount: 34 + made, nodes } } } } });
   }
   const owner = process.argv.find((arg) => arg.startsWith("owner="));
   if (owner !== undefined) {
@@ -111,10 +121,17 @@ if (path === "graphql") {
 const route = /^repos\/([\w.-]+\/[\w.-]+)(?:\/(milestones|commits|issues|actions\/workflows(?:\/(\d+)\/runs)?)\b|$)/.exec(path);
 if (!route) fail(`fakegh: no answer for 'gh api ${path}'`);
 const [, repo, what = "repo", workflow] = route;
-// The one write remex makes. Any other write fails, so a new one cannot pass a check unseen.
-const creating = method === "POST" && what === "milestones" && workflow === undefined;
+// The two writes remex makes. Any other write fails, so a new one cannot pass a check unseen.
+const creating = method === "POST" && (what === "milestones" || what === "issues") && workflow === undefined;
 if (method !== "GET" && !creating) fail(`fakegh: no answer for 'gh api ${path} --method ${method}'`);
 const big = repo === "remex-demo/big";
+// big's open milestones.
+const fixed = big
+  ? [
+      { number: 3, title: "Later things", due_on: null, open_issues: 9, closed_issues: 0 },
+      { number: 2, title: "Hosted demo", due_on: daysFromNow(30), open_issues: 34, closed_issues: 11 },
+    ]
+  : [];
 
 if (what === "repo") answer({ default_branch: "main" });
 if (what === "actions/workflows") {
@@ -141,18 +158,14 @@ if (workflow !== undefined) {
 }
 
 if (what === "milestones") {
-  const fixed = big
-    ? [
-        { number: 3, title: "Later things", due_on: null, open_issues: 9, closed_issues: 0 },
-        { number: 2, title: "Hosted demo", due_on: daysFromNow(30), open_issues: 34, closed_issues: 11 },
-      ]
-    : [];
-  const state = process.env.FAKEGH_STATE;
-  const saved: Record<string, typeof fixed> = state && (await Bun.file(state).exists()) ? await Bun.file(state).json() : {};
-  const milestones = [...fixed, ...(saved[repo] ?? [])];
+  const saved = await savedOf(repo);
+  const milestones = [...fixed, ...saved.milestones].map((m) => ({
+    ...m,
+    open_issues: m.open_issues + saved.issues.filter((i) => i.milestone === m.number).length,
+  }));
   if (creating) {
     // A new milestone (github.ts, createMilestone): -f title=..., -f description=..., -f due_on=...
-    const fields = new Map(process.argv.flatMap((arg, i) => (process.argv[i - 1] === "-f" ? [arg.split(/=(.*)/s).slice(0, 2) as [string, string]] : [])));
+    const fields = fieldsOf("-f");
     const title = fields.get("title") ?? "";
     if (title === "" || milestones.some((m) => m.title === title)) fail("gh: Validation Failed (HTTP 422)");
     const created = {
@@ -163,15 +176,53 @@ if (what === "milestones") {
       open_issues: 0,
       closed_issues: 0,
     };
-    if (state) await Bun.write(state, JSON.stringify({ ...saved, [repo]: [...(saved[repo] ?? []), created] }));
+    await save(repo, { ...saved, milestones: [...saved.milestones, created] });
     answer(created);
   }
   answer(milestones);
+} else if (what === "issues" && creating) {
+  if (process.env.FAKEGH_FAIL_CREATE_ISSUE) fail("gh: Server Error (HTTP 502)");
+  // A new issue (github.ts, createIssue): -f title=..., -f body=..., -F milestone=<number>
+  const fields = fieldsOf("-f");
+  const title = fields.get("title") ?? "";
+  const number = fieldsOf("-F").get("milestone");
+  const milestone = number === undefined ? null : Number(number);
+  const saved = await savedOf(repo);
+  const known = [...fixed, ...saved.milestones].map((m) => m.number);
+  if (title === "" || title.length > 256 || (milestone !== null && !known.includes(milestone))) fail("gh: Validation Failed (HTTP 422)");
+  // big's newest issue or pull request is #42.
+  const created = { number: Math.max(big ? 42 : 0, ...saved.issues.map((i) => i.number)) + 1, title, body: fields.get("body") ?? "", milestone };
+  await save(repo, { ...saved, issues: [...saved.issues, created] });
+  answer(created);
 } else if (what === "issues") {
   // The closed issues of a milestone: one closed an hour ago in big.
   answer(big ? [{ number: 12, closed_at: daysFromNow(-1 / 24) }] : []);
 } else {
   answer([{ sha: "abc123", commit: { committer: { date: daysFromNow(big ? 0 : -14) } } }]);
+}
+
+/** The values of the fields given with `flag`, such as -f title=x, by name. */
+function fieldsOf(flag: "-f" | "-F"): Map<string, string> {
+  return new Map(process.argv.flatMap((arg, i) => (process.argv[i - 1] === flag ? [arg.split(/=(.*)/s).slice(0, 2) as [string, string]] : [])));
+}
+
+type Made = {
+  milestones: { number: number; title: string; description: string; due_on: string | null; open_issues: number; closed_issues: number }[];
+  issues: { number: number; title: string; body: string; milestone: number | null }[];
+};
+
+/** What was made in `repo` and kept in FAKEGH_STATE: nothing without it. */
+async function savedOf(repo: string): Promise<Made> {
+  const state = process.env.FAKEGH_STATE;
+  const all = state && (await Bun.file(state).exists()) ? await Bun.file(state).json() : {};
+  return { milestones: [], issues: [], ...all[repo] };
+}
+
+async function save(repo: string, made: Made): Promise<void> {
+  const state = process.env.FAKEGH_STATE;
+  if (!state) return;
+  const all = (await Bun.file(state).exists()) ? await Bun.file(state).json() : {};
+  await Bun.write(state, JSON.stringify({ ...all, [repo]: made }));
 }
 
 function answer(data: unknown): never {

@@ -35,7 +35,11 @@ import {
   createdNews,
   createItems,
   errorNews,
+  type GitHubItem,
+  type NewIssue,
   type NewMilestone,
+  type OpenMilestone,
+  type Proposal,
   type ProposalItem,
   type ProposalStore,
   proposalText,
@@ -136,6 +140,8 @@ export interface Host {
   readDayWork(repo: RepoSlug, range: { milestone: number | null; from: Date; to: Date }): Promise<DayWorkResult>;
   /** Creates a milestone in one repo, and gives its number. */
   createMilestone(repo: RepoSlug, milestone: NewMilestone): Promise<Read<number>>;
+  /** Creates an issue in one repo, and gives its number. */
+  createIssue(repo: RepoSlug, issue: NewIssue): Promise<Read<number>>;
   proposals: Pick<ProposalStore, "read" | "write" | "remove">;
   coach: Pick<
     Coach,
@@ -868,22 +874,34 @@ export class Remex {
 
   /**
    * Reads `project`'s proposal file, and keeps its text and what it holds.
-   * `isNew` says that remex had not read that text before, and `shown` is
-   * the text remex read before, if any. A bad proposal is never shown: the
-   * coach hears what is wrong, once per text. Null when there is no file.
+   * `isNew` says that remex had not read that text as a good proposal
+   * before, and `shown` is the good text remex read before, if any. A bad
+   * proposal is never shown: the coach hears what is wrong with the file,
+   * once per text and error. A bad text is checked again at each read,
+   * since it can name an open milestone that the facts did not hold yet.
+   * Null when there is no file.
    */
-  async #readProposal(project: ProjectView): Promise<{ text: string; checked: CheckedProposal; isNew: boolean; before: string | null } | null> {
+  async #readProposal(project: ProjectView): Promise<{ text: string; checked: CheckedProposal; isNew: boolean; shown: string | null } | null> {
     const text = await this.#host.proposals.read(project.name);
     const before = this.#proposals.get(project.name);
     if (text === null) {
       this.#proposals.delete(project.name);
       return null;
     }
-    if (before?.text === text) return { text, checked: before.checked, isNew: false, before: before.text };
-    const checked = checkProposal(text, project.repo);
+    const shown = before?.checked.ok ? before.text : null;
+    if (before?.checked.ok && before.text === text) return { text, checked: before.checked, isNew: false, shown };
+    const checked = checkProposal(text, project.repo, this.#openMilestones(project.name));
     this.#proposals.set(project.name, { text, checked });
-    if (!checked.ok) this.#news.push(errorNews(project.name, checked.error));
-    return { text, checked, isNew: true, before: before?.text ?? null };
+    // Only a fault of the file is the coach's to fix. A fault of the facts goes away when remex reads them.
+    const heard = before?.text === text && !before.checked.ok && !checked.ok && before.checked.error === checked.error;
+    if (!checked.ok && checked.fault === "file" && !heard) this.#news.push(errorNews(project.name, checked.error));
+    return { text, checked, isNew: true, shown };
+  }
+
+  /** The open milestones of `project`'s repo, from the last facts read, or null when none were read. */
+  #openMilestones(project: ProjectName): readonly OpenMilestone[] | null {
+    const facts = this.#state.facts.get(project);
+    return facts?.kind === "known" ? facts.facts.openMilestones : null;
   }
 
   #showProposal(project: ProjectName, { proposal, repo }: Extract<CheckedProposal, { ok: true }>): void {
@@ -912,11 +930,12 @@ export class Remex {
       return;
     }
     if (!seen.checked.ok) {
-      this.#add({ kind: "error", text: `the proposal for ${name} has an error, so nothing was created: ${seen.checked.error}` });
+      const what = seen.checked.fault === "file" ? `the proposal for ${name} has an error` : `remex cannot check the proposal for ${name}`;
+      this.#add({ kind: "error", text: `${what}, so nothing was created: ${seen.checked.error}` });
       return;
     }
     if (seen.isNew) {
-      const why = seen.before === null ? "remex had not shown it yet" : "it changed since remex showed it";
+      const why = seen.shown === null ? "remex had not shown it yet" : "it changed since remex showed it";
       this.#add({ kind: "note", text: `Nothing was created: ${why}. Here it is now:` });
       this.#showProposal(name, seen.checked);
       return;
@@ -924,10 +943,10 @@ export class Remex {
     const { proposal, repo } = seen.checked;
     let file: ProposalFile = { kind: "ours", text: seen.text };
     const outcome = await createItems(proposal.items, {
-      create: (item) => this.#host.createMilestone(repo, item).catch((err): Read<number> => ({ ok: false, error: String(err) })),
+      create: (item) => this.#createOnGitHub(repo, item).catch((err): Read<number> => ({ ok: false, error: String(err) })),
       // Each item leaves the file once it is created: a quit loses at most the one GitHub is creating.
       created: async (rest) => {
-        file = await this.#takeOut(project, file, rest);
+        file = await this.#takeOut({ name, repo, file, rest });
       },
     });
     if (file.kind === "ours" && (await this.#host.proposals.read(name)) !== file.text) file = { kind: "replaced" };
@@ -938,15 +957,25 @@ export class Remex {
     if (outcome.created.length > 0) await this.#refreshProject(project);
   }
 
+  #createOnGitHub(repo: RepoSlug, item: GitHubItem): Promise<Read<number>> {
+    switch (item.kind) {
+      case "milestone":
+        return this.#host.createMilestone(repo, item);
+      case "issue":
+        return this.#host.createIssue(repo, item);
+      default:
+        return item satisfies never;
+    }
+  }
+
   /**
-   * Writes `rest`, what a /create has still to create, as `project`'s
+   * Writes `rest`, what a /create has still to create, as `name`'s
    * proposal file, or removes the file when nothing is left. When the file no
    * longer holds what remex last read or wrote in it, the coach wrote a new
    * proposal meanwhile: remex leaves it as it is, and the end of the coach's
    * turn shows it.
    */
-  async #takeOut(project: ProjectView, file: ProposalFile, rest: readonly ProposalItem[]): Promise<ProposalFile> {
-    const { name } = project;
+  async #takeOut({ name, repo, file, rest }: { name: ProjectName; repo: RepoSlug; file: ProposalFile; rest: readonly ProposalItem[] }): Promise<ProposalFile> {
     if (file.kind === "replaced" || (await this.#host.proposals.read(name)) !== file.text) return { kind: "replaced" };
     const [first, ...more] = rest;
     if (first === undefined) {
@@ -954,8 +983,11 @@ export class Remex {
       this.#proposals.delete(name);
       return { kind: "ours", text: null };
     }
-    const text = await this.#host.proposals.write(name, { items: [first, ...more] });
-    this.#proposals.set(name, { text, checked: checkProposal(text, project.repo) });
+    // What is left was checked before, and its issues may now name a
+    // milestone just created, which the facts do not hold yet.
+    const proposal: Proposal = { items: [first, ...more] };
+    const text = await this.#host.proposals.write(name, proposal);
+    this.#proposals.set(name, { text, checked: { ok: true, proposal, repo } });
     return { kind: "ours", text };
   }
 
