@@ -65,7 +65,8 @@ export interface RemexState {
 }
 
 /** The state remex starts with: the projects, and what the chat says about the config. */
-function startState(startup: Startup, now: Date): RemexState {
+/** `saved` is the current project as current-project.json holds it. */
+function startState(startup: Startup, now: Date, saved: string | null): RemexState {
   const today = dayOf(now);
   const empty = {
     lines: [],
@@ -81,7 +82,7 @@ function startState(startup: Startup, now: Date): RemexState {
   };
   switch (startup.kind) {
     case "ok":
-      return { ...empty, projects: startup.projects };
+      return { ...empty, projects: startup.projects, current: startingProject([saved], startup.projects) };
     case "missing": {
       const line: ChatLine = {
           kind: "note",
@@ -170,7 +171,6 @@ export class Remex {
   #turnsDone: Promise<unknown> = Promise.resolve();
 
   /** `lines` show before the start lines, such as today's conversation so far. */
-  /** `saved` is the current project as current-project.json holds it. */
   private constructor(
     host: Host,
     startup: Startup,
@@ -179,9 +179,8 @@ export class Remex {
   ) {
     this.#host = host;
     this.#pomodoro = settingsOf(startup).pomodoro;
-    const state = startState(startup, host.clock.now());
-    const current = startingProject(saved, state.projects);
-    this.#state = { ...state, lines: [...lines, ...state.lines], history, current };
+    const state = startState(startup, host.clock.now(), saved);
+    this.#state = { ...state, lines: [...lines, ...state.lines], history };
   }
 
   /** The state now. A new object after each change, so React sees the change. */
@@ -490,9 +489,7 @@ export class Remex {
         this.#startPomodoro(command.project, command.intention);
         return;
       case "project":
-        // A typed command always gets an answer; a second click on the mark does not.
-        if (command.project === this.#state.current) this.#add({ kind: "note", text: `${command.project} is already the current project` });
-        else this.selectProject(command.project);
+        this.selectProject(command.project);
         return;
       case "stop":
         this.#stopTimer();
@@ -550,9 +547,13 @@ export class Remex {
    */
   selectProject = (name: string): void => {
     const project = this.#project(name);
-    if (project === null || project.name === this.#state.current || this.#refuseWhileWorking()) return;
-    this.#setCurrent(project.name);
-    this.#add({ kind: "note", text: `current project: ${project.name}` });
+    if (project === null) return;
+    if (project.name === this.#state.current) {
+      this.#add({ kind: "note", text: `${project.name} is already the current project` });
+      return;
+    }
+    if (this.#refuseWhileWorking()) return;
+    this.#makeCurrent(project.name, { note: "say" });
   };
 
   /** The project of the config with `name`, or null after an error line that names the known ones. */
@@ -576,20 +577,19 @@ export class Remex {
     return true;
   }
 
-  #setCurrent(name: ProjectName): void {
+  /** Makes `name` the current project and saves it. With `note: "say"`, the chat says so. Nothing happens when it is already current. */
+  #makeCurrent(name: ProjectName, { note }: { note: "say" | "quiet" }): void {
     if (name === this.#state.current) return;
     this.#set({ current: name });
     this.#write("save the current project", () => this.#host.current.save(name));
+    if (note === "say") this.#add({ kind: "note", text: `current project: ${name}` });
   }
 
   #startPomodoro(name: string, intention: string): void {
     const project = this.#project(name);
     if (project === null || this.#refuseWhileWorking()) return;
     // The project of a pomodoro is the one the user works on.
-    if (project.name !== this.#state.current) {
-      this.#setCurrent(project.name);
-      this.#add({ kind: "note", text: `current project: ${project.name}` });
-    }
+    this.#makeCurrent(project.name, { note: "say" });
     // A break that runs ends: the user chose to work again.
     const now = this.#host.clock.now();
     const { day, entries } = this.#state.pomodoros;
@@ -625,8 +625,10 @@ export class Remex {
       const saved = await this.#host.pomodoros.running();
       if (saved !== null) this.#catchUp(saved.timer, saved.seen, now);
       // Work that goes on belongs to the project the user works on.
-      const timer = this.#state.timer;
-      if (timer.kind === "work" && this.#state.projects.some((p) => p.name === timer.project)) this.#setCurrent(timer.project);
+      const { timer, projects, current } = this.#state;
+      const working = timer.kind === "work" ? timer.project : null;
+      const starting = startingProject([working, current], projects);
+      if (starting !== null) this.#makeCurrent(starting, { note: "quiet" });
     } catch (err) {
       this.#add({ kind: "error", text: `cannot restore the running pomodoro: ${(err as Error).message}` });
     }

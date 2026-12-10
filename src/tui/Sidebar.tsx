@@ -54,19 +54,14 @@ export const Sidebar = memo(function Sidebar({ projects, facts, today, current, 
             key={project.name}
             marginBottom={1}
             // The left button only: a right or middle click selects nothing.
+            // A click on the current one has nothing to change.
             onMouseDown={(event: MouseEvent) => {
-              if (event.button === MouseButton.LEFT) onSelect(project.name);
+              if (event.button === MouseButton.LEFT && project.name !== current) onSelect(project.name);
             }}
           >
-            {project.name === current ? (
-              <text fg={c.command}>
-                <strong>{`> ${project.name}`}</strong>
-              </text>
-            ) : (
-              <text fg={c.text}>
-                <strong>{`  ${project.name}`}</strong>
-              </text>
-            )}
+            <text fg={project.name === current ? c.command : c.text}>
+              <strong>{`${project.name === current ? ">" : " "} ${project.name}`}</strong>
+            </text>
             <FocusedToday minutes={focused.get(project.name) ?? 0} theme={theme} />
             <ProjectFacts project={project} facts={facts.get(project.name)} today={today} theme={theme} />
           </box>

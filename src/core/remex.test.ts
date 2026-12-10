@@ -713,8 +713,6 @@ test("/project and a click select the current project, save it, and say so", asy
   expect(remex.snapshot().current).toBe("remex" as ProjectName);
   expect(host.savedCurrent).toBe("remex");
   remex.selectProject("honk");
-  // The one already current: nothing to say.
-  remex.selectProject("honk");
   remex.submit("/project web");
   expect(timerLines(remex)).toEqual([
     "current project: remex",
@@ -743,9 +741,8 @@ test("a pomodoro on another project makes it the current one, and says so", asyn
   expect(timerLines(remex)[0]).toBe("current project: remex");
 });
 
-test("/project on the current project answers, and a click on it does nothing", async () => {
+test("/project on the current project answers", async () => {
   const { remex } = await startTwo();
-  remex.selectProject("honk");
   remex.submit("/project honk");
   expect(timerLines(remex)).toEqual(["honk is already the current project"]);
 });
