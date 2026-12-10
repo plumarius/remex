@@ -17,9 +17,11 @@ export type Message =
   /**
    * A line the user typed. `issues` is the current project's list from
    * issuesList when it differs from the list the coach got last, such as
-   * after a switch to another project; otherwise null.
+   * after a switch to another project; otherwise null. `newProject` is the
+   * current project when the coach has not heard about it yet today, such as
+   * after a switch; otherwise null.
    */
-  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null }
+  | { kind: "you"; text: string; at: Date; facts: string; issues: string | null; newProject: ProjectName | null }
   /**
    * The first start of remex on a day: the coach speaks first. `lastDay` is
    * the newest day file before it, such as "days/2026-12-08.md". `issues` is
@@ -240,7 +242,12 @@ export function promptFor(message: Message): string {
   const facts = `Facts from remex:\n${message.facts}`;
   switch (message.kind) {
     case "you":
-      return [facts, ...issuesPart(message.issues), `${time} ${message.text}`].join("\n\n");
+      return [
+        facts,
+        ...issuesPart(message.issues),
+        ...newProjectPart(message.newProject),
+        `${time} ${message.text}`,
+      ].join("\n\n");
     case "opening": {
       const day = dayOf(message.at);
       const { destination } = message;
@@ -266,7 +273,7 @@ export function promptFor(message: Message): string {
         `What the developer decides to do is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
         destination.exists
           ? `${file} says where ${destination.project} is going. Set new ideas against it today.`
-          : `${destination.project} has no ${file} yet. Once the plan is saved, offer to define where ${destination.project} is going, as described in your rules. Make the offer in one sentence. If the developer says "not now", do not offer it again today.`,
+          : `${destination.project} has no ${file} yet. ${destinationOffer(destination.project)}`,
       ].join("\n\n");
     }
     case "welcome back":
@@ -289,6 +296,23 @@ export function promptFor(message: Message): string {
     default:
       return message satisfies never;
   }
+}
+
+/** The offer to define a missing destination: the same in the opening and after a switch. */
+function destinationOffer(project: ProjectName): string {
+  return `Once the plan is saved, offer to define where ${project} is going, as described in your rules. Make the offer in one sentence. If the developer declines it, do not offer it again today.`;
+}
+
+/**
+ * What the coach does about the destination of a project it hears about
+ * after the opening, such as after a switch, as a part of a prompt: none
+ * when null. The coach looks for the file itself: remex reads nothing here,
+ * so two lines typed at once keep their order.
+ */
+function newProjectPart(project: ProjectName | null): string[] {
+  if (project === null) return [];
+  const file = projectFile(project);
+  return [`${project} is now the current project. Read ${file}, if it exists, and set new ideas against it. If it does not exist: ${destinationOffer(project)}`];
 }
 
 /** The list of open issues as a part of a prompt, right after the facts: none when null. */

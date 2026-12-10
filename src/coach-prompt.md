@@ -137,9 +137,10 @@ Anyone can run honk from a browser tab, without installing it.
 - 2026-12-10: voice chat is out. Reason: it does not serve the destination.
 ```
 
-Offer to define a destination only for the project that remex names in the
-opening, and only when remex says to. For any other project with no file,
-say that you have no destination to set an idea against, and do not offer.
+Offer to define a destination only for a project that remex names, and only
+when remex says to: in the opening, or with a line after the developer picks
+another current project. For any other project with no file, say that you
+have no destination to set an idea against, and do not offer.
 
 When a project has no file yet and the developer agrees to define it:
 

@@ -160,6 +160,13 @@ export class Remex {
    * switch to another project, or after a refresh that changed it.
    */
   #issuesHeard: string | null = null;
+  /**
+   * The projects the coach heard about as the current project, on this
+   * remex day: the one of the opening, then each project that a typed line
+   * comes from after a switch. The first line from a project not in it tells
+   * the coach to look for its destination. Starts again at each opening.
+   */
+  #projectsHeard = new Set<ProjectName>();
 
   /**
    * Builds remex with today's conversation so far in the chat, then the start
@@ -329,6 +336,9 @@ export class Remex {
       const at = this.#host.clock.now();
       const day = dayOf(at);
       const isNew = (await coach.dayStatus(day)) === "new";
+      // A start on a day already open: the coach heard about this project
+      // earlier today, in the same conversation.
+      if (!isNew && atStart) this.#projectsHeard.add(current);
       // On a day already open, only a start after time away gets a welcome back.
       if (!isNew && !(atStart && this.#returning)) return;
       const facts = await this.#factsBlock(day);
@@ -347,6 +357,8 @@ export class Remex {
         });
         if (result.ok) {
           this.#issuesHeard = issues;
+          // A new day is a new conversation.
+          this.#projectsHeard = new Set([current]);
           await coach.setDayStatus(day, "open");
         }
         // Offered once: a yes closes it in its file, a no ends it.
@@ -371,9 +383,15 @@ export class Remex {
       const issues = list === this.#issuesHeard ? null : list;
       // Marked at once, so a line typed during this turn does not send it again.
       if (issues !== null) this.#issuesHeard = issues;
-      const result = await this.#coachTurn({ kind: "you", text, at, facts, issues });
-      // A list the coach did not get goes with the next message.
-      if (!result.ok && this.#issuesHeard === issues) this.#issuesHeard = null;
+      const current = this.#state.current;
+      const newProject = current === null || this.#projectsHeard.has(current) ? null : current;
+      if (newProject !== null) this.#projectsHeard.add(newProject);
+      const result = await this.#coachTurn({ kind: "you", text, at, facts, issues, newProject });
+      // What the coach did not get goes with the next message.
+      if (!result.ok) {
+        if (this.#issuesHeard === issues) this.#issuesHeard = null;
+        if (newProject !== null) this.#projectsHeard.delete(newProject);
+      }
     })();
     // Counted at once, though its turn starts after the greeting: a /close
     // typed right after it must wait for it.
