@@ -1,8 +1,11 @@
 // Runs one turn of the `claude` CLI, headless, with the user's own Claude Code
 // login, and streams the answer. Built after scribe's app/conversation.ts.
 //
-// The coach may read and write files in REMEX_DIR, and nothing else: no shell,
-// no git or gh, no network. remex gathers every fact with its own code.
+// The coach may read and write files in REMEX_DIR. It may also read, but never
+// change, the folders of every project: each project's path and its 'read'
+// folders. Secret files, .git and node_modules stay closed to it everywhere.
+// Nothing else: no shell, no git or gh, no network. remex gathers every fact
+// with its own code.
 
 import { resolve } from "node:path";
 
@@ -29,7 +32,22 @@ export interface AttemptInput {
 export type Claude = (input: AttemptInput) => Promise<Attempt>;
 
 /** The tools the coach gets: files only. */
-const TOOLS = "Read,Edit,Write";
+const TOOLS = "Read,Glob,Grep,Edit,Write";
+
+/**
+ * Files the coach never reads, in any folder. A Read rule also hides them
+ * from Glob and Grep. Glob does not skip what git ignores, so .git and
+ * node_modules are closed here too.
+ */
+const CLOSED_FILES = [
+  "Read(**/.env*)",
+  "Read(**/*.pem)",
+  "Read(**/*.key)",
+  "Read(**/id_rsa*)",
+  "Read(**/id_ed25519*)",
+  "Read(**/.git/**)",
+  "Read(**/node_modules/**)",
+];
 
 /**
  * Environment for every run, so a coach turn sends and keeps as little as
@@ -58,6 +76,7 @@ export function spawnClaude({
   cwd,
   model,
   systemPrompt,
+  folders,
 }: {
   /** The program: "claude", or REMEX_CLAUDE_BIN such as dev/fakeclaude. */
   bin: string;
@@ -65,7 +84,10 @@ export function spawnClaude({
   cwd: string;
   model: string;
   systemPrompt: string;
+  /** Full paths of the project folders the coach may read but not change. */
+  folders: readonly string[];
 }): Claude {
+  const readOnly = [...new Set(folders)];
   // claude runs in `cwd`, and Bun finds a relative program path from there:
   // make "dev/fakeclaude" a full path from where remex started. A bare name
   // such as "claude" is looked up in PATH.
@@ -86,9 +108,10 @@ export function spawnClaude({
           model,
           "--system-prompt",
           systemPrompt,
-          // Restricted: the file tools work only inside the working folder,
-          // and the user's own Claude Code settings do not apply.
+          // Restricted: the file tools work only inside the working folder and
+          // the added folders, and the user's own Claude Code settings do not apply.
           "--restricted",
+          ...readOnly.flatMap((folder) => ["--add-dir", folder]),
           // Only these tools exist for the coach. Without Bash it cannot run
           // a command, and without WebFetch or WebSearch it cannot reach the network.
           "--tools",
@@ -96,6 +119,11 @@ export function spawnClaude({
           // Edits inside the working folder go through without a question.
           "--permission-mode",
           "acceptEdits",
+          // A deny wins over acceptEdits, and an Edit rule covers Write too, so
+          // the project folders are read only. "//" starts a full path.
+          "--disallowedTools",
+          ...CLOSED_FILES,
+          ...readOnly.map((folder) => `Edit(/${folder}/**)`),
           // Anything else that would ask is denied: -p has no one to answer.
           "--permission-prompts",
           "none",

@@ -23,6 +23,11 @@ export type ProjectRepo =
 
 type RepoProblem = "path not found" | "not a folder" | "cannot read path" | "not a git clone";
 
+/** Whether the project's path is a folder, a git clone or not. */
+export function isFolder(repo: ProjectRepo): boolean {
+  return repo.kind !== "problem" || repo.note === "not a git clone";
+}
+
 /** The short note for a project with no GitHub repo, such as "no GitHub origin". */
 export function repoNote(repo: Exclude<ProjectRepo, { kind: "github" }>): string {
   return repo.kind === "local" ? "no GitHub origin" : repo.note;

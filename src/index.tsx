@@ -36,7 +36,7 @@ const renderer = await createCliRenderer({ exitOnCtrlC: false, autoFocus: false 
 // does not answer gets the dark theme.
 const mode = await renderer.waitForThemeMode(300);
 
-const startup = await loading;
+const { startup, folders } = await loading;
 const { coach: coachSettings } = settingsOf(startup);
 const coach = new Coach({
   dir,
@@ -44,7 +44,8 @@ const coach = new Coach({
     bin: process.env.REMEX_CLAUDE_BIN || "claude",
     cwd: dir,
     model: coachSettings.model,
-    systemPrompt: systemPrompt({ rules: COACH_RULES, locale: coachSettings.language, dir }),
+    systemPrompt: systemPrompt({ rules: COACH_RULES, locale: coachSettings.language, dir, projects: folders }),
+    folders: folders.flatMap((project) => project.folders),
   }),
 });
 

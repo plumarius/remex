@@ -3,16 +3,17 @@
 // default:
 //
 //   {
-//     "projects": [{ "name": "honk", "path": "~/code/honk" }],
+//     "projects": [{ "name": "honk", "path": "~/code/honk", "read": ["~/code/honk-notes"] }],
 //     "coach": { "model": "sonnet", "language": "en" },
 //     "pomodoro": { "workMinutes": 25, "breakMinutes": 5, "notifications": true }
 //   }
 //
 // parseConfig checks the text and builds the config. It does no I/O, so it is
-// tested with plain strings. loadConfig reads the file.
+// tested with plain strings. loadConfig reads the file, and checks that each
+// folder in 'read' exists.
 
-import { mkdir, readFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { isLocale, type Locale, LOCALES } from "./coachPrompt.ts";
 
 /** The name the user types in commands and the sidebar shows, such as "honk". */
@@ -22,6 +23,8 @@ interface ProjectConfig {
   name: ProjectName;
   /** The local git clone, with "~" already turned into the home folder. */
   path: string;
+  /** More folders the coach may read, from 'read', with "~" turned into the home folder. */
+  read: string[];
 }
 
 interface Config {
@@ -133,7 +136,7 @@ function readProjects(value: unknown, home: string): ProjectConfig[] {
   for (const [i, entry] of value.entries()) {
     const which = `project ${i + 1}`;
     if (!isObject(entry)) fail(`${which} is not an object`);
-    onlyKeys(entry, ["name", "path"], (key) => `'${key}' in ${which}`);
+    onlyKeys(entry, ["name", "path", "read"], (key) => `'${key}' in ${which}`);
     const { name: rawName = "", path: rawPath = "" } = entry;
     if (typeof rawName !== "string") fail(`expected text in 'name' of ${which}`);
     const name = rawName.trim();
@@ -151,9 +154,23 @@ function readProjects(value: unknown, home: string): ProjectConfig[] {
     if (/\s/.test(name)) fail(`project '${name}' needs a name without spaces, such as '${name.replace(/\s+/g, "-")}'`);
     // macOS file names ignore case, so "Honk" and "honk" would share a file.
     if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) fail(`two projects are named '${name}'`);
-    projects.push({ name: name as ProjectName, path });
+    projects.push({ name: name as ProjectName, path: resolve(path), read: readFolders(entry.read, name, home) });
   }
   return projects;
+}
+
+/** The folders of a project's 'read' list, full and with "~" expanded. */
+function readFolders(value: unknown, project: string, home: string): string[] {
+  if (value === undefined) return [];
+  const example = `such as ["~/code/${project}-notes"]`;
+  if (!Array.isArray(value)) fail(`expected a list of folders in 'read' of project '${project}', ${example}`);
+  return value.map((folder: unknown) => {
+    if (typeof folder !== "string" || folder.trim() === "") fail(`expected a folder in each entry of 'read' of project '${project}', ${example}`);
+    const full = expandHome(folder.trim(), home);
+    // A relative folder would depend on the folder remex starts in.
+    if (!isAbsolute(full)) fail(`project '${project}' needs a full folder in 'read', such as '~/${folder.trim()}': '${folder}'`);
+    return resolve(full);
+  });
 }
 
 function readCoach(section: Record<string, unknown>): CoachSettings {
@@ -210,17 +227,41 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Makes the folder `dir` when it is missing, then reads and checks its config.json. */
+/**
+ * Makes the folder `dir` when it is missing, then reads and checks its
+ * config.json, and checks that each folder in 'read' exists.
+ */
 export async function loadConfig(dir: string, home: string): Promise<ConfigResult> {
   const file = join(dir, "config.json");
+  let parsed: ConfigResult;
   try {
     await mkdir(dir, { recursive: true });
-    return parseConfig(await readFile(file, "utf8"), { file, home });
+    parsed = parseConfig(await readFile(file, "utf8"), { file, home });
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
     if (error.code === "ENOENT") return { kind: "missing", file };
     return { kind: "invalid", file, problem: fileProblem(error, dir) };
   }
+  if (parsed.kind !== "ok") return parsed;
+  const problem = await readFolderProblem(parsed.config.projects);
+  return problem === null ? parsed : { kind: "invalid", file, problem };
+}
+
+/** The first folder in a 'read' list that is not a folder remex can open, said so the user can fix it. */
+async function readFolderProblem(projects: ProjectConfig[]): Promise<string | null> {
+  for (const { name, read } of projects) {
+    for (const folder of read) {
+      const where = `in 'read' of project '${name}'`;
+      try {
+        if (!(await stat(folder)).isDirectory()) return `'${folder}' ${where} is not a folder`;
+      } catch (err) {
+        const error = err as NodeJS.ErrnoException;
+        if (error.code === "ENOENT") return `folder '${folder}' ${where} does not exist`;
+        return `cannot read '${folder}' ${where}: ${fileProblem(error, folder)}`;
+      }
+    }
+  }
+  return null;
 }
 
 /** A file system error, said as what the user can fix. */
