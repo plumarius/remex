@@ -11,7 +11,7 @@
 // Everything here is pure: the time comes in as an argument, and the files are
 // in pomodoroStore.ts. A pomodoro never calls the model.
 
-import { type Day, daysBetween } from "../shared/day.ts";
+import { type Day, withinDays } from "../shared/day.ts";
 import type { PomodoroSettings, ProjectName } from "./config.ts";
 
 /** One finished or cut pomodoro, as the day's record keeps it. */
@@ -133,15 +133,12 @@ export interface RecentFocus {
 
 /** The days of `days` that remex looks at for the recent focus on `today`: LOOKBACK_DAYS days up to it. */
 export function lookback(days: readonly Day[], today: Day): Day[] {
-  return days.filter((day) => {
-    const ago = daysBetween(day, today);
-    return ago >= 0 && ago < LOOKBACK_DAYS;
-  });
+  return days.filter((day) => withinDays(day, today, LOOKBACK_DAYS));
 }
 
 /**
- * Each project's recent focus on `today`, from the pomodoros of `days`. A
- * project with no pomodoro in any of them is not in the map.
+ * Each project's recent focus on `today`, from the pomodoros of `days`, in
+ * any order. A project with no pomodoro in any of them is not in the map.
  */
 export function recentFocus(
   days: readonly { day: Day; entries: readonly PomodoroEntry[] }[],
@@ -149,9 +146,8 @@ export function recentFocus(
 ): Map<ProjectName, RecentFocus> {
   const focus = new Map<ProjectName, RecentFocus>();
   for (const { day, entries } of days) {
-    const ago = daysBetween(day, today);
-    const counts = ago >= 0 && ago < FOCUS_DAYS;
-    for (const { project, minutes } of entries) {
+    const counts = withinDays(day, today, FOCUS_DAYS);
+    for (const [project, minutes] of focusedMinutes(entries)) {
       const before = focus.get(project);
       focus.set(project, {
         minutes: (before?.minutes ?? 0) + (counts ? minutes : 0),

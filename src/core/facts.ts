@@ -5,7 +5,7 @@
 // The decisions are pure functions of plain values (currentMilestone,
 // dueLine, ...). readFacts does the I/O, through a `gh` that is passed in.
 
-import { type Day, dayOf, daysBetween } from "../shared/day.ts";
+import { type Day, dayOf, daysAgoLine, daysBetween } from "../shared/day.ts";
 import type { RepoSlug } from "./repo.ts";
 
 /** An open GitHub milestone, as remex keeps it. */
@@ -71,14 +71,6 @@ export function progressLine(milestone: Milestone): string {
 /** "today", "yesterday", "14 days ago", or "no commits yet". */
 export function ageLine(time: Date | null, today: Day): string {
   return time === null ? "no commits yet" : daysAgoLine(dayOf(time), today);
-}
-
-/** "today", "yesterday", or "14 days ago". */
-export function daysAgoLine(day: Day, today: Day): string {
-  const days = daysBetween(day, today);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  return `${days} days ago`;
 }
 
 /** "1 day", "3 days". */

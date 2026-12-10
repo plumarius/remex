@@ -35,6 +35,20 @@ export function daysBetween(from: Day, to: Day): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
+/** Whether `day` is one of the `count` days up to `today`, today included. */
+export function withinDays(day: Day, today: Day, count: number): boolean {
+  const ago = daysBetween(day, today);
+  return ago >= 0 && ago < count;
+}
+
+/** "today", "yesterday", or "14 days ago". */
+export function daysAgoLine(day: Day, today: Day): string {
+  const days = daysBetween(day, today);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return `${days} days ago`;
+}
+
 /** The local time as "HH:MM", such as "09:10". */
 export function clockTime(time: Date): string {
   return `${pad(time.getHours())}:${pad(time.getMinutes())}`;

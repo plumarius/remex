@@ -4,7 +4,7 @@
 import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
 import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
 import type { Coach, TurnResult } from "./coach.ts";
-import { factsBlock, type FocusRead, type LeftOpen, type Message } from "./coachMessages.ts";
+import { factsBlock, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
@@ -15,6 +15,7 @@ import {
   durationLine,
   lookback,
   type PomodoroEntry,
+  type RecentFocus,
   recentFocus,
   startWork,
   stop,
@@ -376,25 +377,30 @@ export class Remex {
     return new Map(days);
   }
 
-  /**
-   * The facts block as of now, for the coach. The recent focus is read from
-   * the record each time, after the pomodoro saves before it, so it holds
-   * every finished pomodoro. The one that runs now is not in it yet.
-   */
+  /** The facts block as of now, for the coach. */
   async #factsBlock(): Promise<string> {
     const today = this.#state.today;
-    let focus: FocusRead;
+    const focus = await this.#readFocus(today);
+    const { projects, facts } = this.#state;
+    return factsBlock({ projects, facts, focus, today });
+  }
+
+  /**
+   * Each project's recent focus on `today`, read from the record each time,
+   * after the pomodoro saves before it, so it holds every finished pomodoro.
+   * The one that runs now is not in it yet. Null when it cannot be read: the
+   * chat shows why, and the next message reads it again.
+   */
+  async #readFocus(today: Day): Promise<Map<ProjectName, RecentFocus> | null> {
     try {
       await this.#writing;
       const { pomodoros } = this.#host;
       const days = lookback(await pomodoros.days(), today);
-      const record = await Promise.all(days.map(async (day) => ({ day, entries: await pomodoros.entries(day) })));
-      focus = { ok: true, focus: recentFocus(record, today) };
+      return recentFocus(await Promise.all(days.map(async (day) => ({ day, entries: await pomodoros.entries(day) }))), today);
     } catch (err) {
-      focus = { ok: false, error: (err as Error).message };
+      this.#add({ kind: "error", text: `cannot read the pomodoros of the last days: ${(err as Error).message}` });
+      return null;
     }
-    const { projects, facts } = this.#state;
-    return factsBlock({ projects, facts, focus, today });
   }
 
   /**
