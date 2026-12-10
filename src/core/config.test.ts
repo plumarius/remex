@@ -35,6 +35,8 @@ test.each([
   ['{"projects": [{"name": "a", "path": "/a"}, {"name": "A", "path": "/b"}]}', "two projects are named 'A'"],
   ['{"projects": [{"name": "web/app", "path": "/a"}]}', "project 'web/app' needs a plain 'name', without '/' or '\\', such as 'honk'"],
   ['{"projects": [{"name": "..", "path": "/a"}]}', "project '..' needs a plain 'name', without '/' or '\\', such as 'honk'"],
+  ['{"projects": [{"name": "my app", "path": "/a"}]}', "project 'my app' needs a name without spaces, such as 'my-app'"],
+  ['{"projects": [{"name": "my\\tapp", "path": "/a"}]}', "project 'my\tapp' needs a name without spaces, such as 'my-app'"],
   ['{"projects": [{"name": 42, "path": "/a"}]}', "expected text in 'name' of project 1"],
   ['{"projects": [{"name": "honk", "path": ["/a"]}]}', "expected text in 'path' of project 'honk'"],
   ['{"projects": [{"name": "honk", "path": "/a", "pat": "/b"}]}', "unknown key 'pat' in project 1: use 'name', 'path'"],
