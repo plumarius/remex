@@ -14,6 +14,8 @@ import {
   catchUp,
   durationLine,
   type PomodoroEntry,
+  type RecentFocus,
+  recentFocus,
   startWork,
   stop,
   type Timer,
@@ -52,8 +54,16 @@ export interface RemexState {
   readonly timer: Timer;
   /** The time of the last tick, for the countdown. */
   readonly now: Date;
-  /** The finished and cut pomodoros of `day`, as the record holds them. */
-  readonly pomodoros: { readonly day: Day; readonly entries: readonly PomodoroEntry[] };
+  /**
+   * The finished and cut pomodoros of `day`, as the record holds them, and
+   * the recent focus of the days before it, for the coach. `earlier` is null
+   * while the record is read, or when it could not be read.
+   */
+  readonly pomodoros: {
+    readonly day: Day;
+    readonly entries: readonly PomodoroEntry[];
+    readonly earlier: ReadonlyMap<ProjectName, RecentFocus> | null;
+  };
   /** The lines the user sent, oldest first, for Up and Down in the input. */
   readonly history: readonly string[];
 }
@@ -69,7 +79,7 @@ function startState(startup: Startup, now: Date): RemexState {
     turnsRunning: 0,
     timer: { kind: "idle" } as const,
     now,
-    pomodoros: { day: today, entries: [] },
+    pomodoros: { day: today, entries: [], earlier: null },
     history: [],
   };
   switch (startup.kind) {
@@ -376,8 +386,10 @@ export class Remex {
 
   /** The facts block as of now, for the coach. */
   #factsBlock(): string {
-    const { projects, facts, today } = this.#state;
-    return factsBlock({ projects, facts, today });
+    const { projects, facts, today, pomodoros } = this.#state;
+    const { day, entries, earlier } = pomodoros;
+    const focus = earlier === null ? null : recentFocus([{ day, entries }], day, earlier);
+    return factsBlock({ projects, facts, focus, today });
   }
 
   /**
@@ -544,21 +556,37 @@ export class Remex {
     await this.#writing;
   }
 
-  /** Adds `entry` to the record, and to the sidebar at once when it is of the day shown. */
+  /**
+   * Adds `entry` to the record, and to the sidebar at once when it is of the
+   * day shown. A pomodoro that started before 4:00 and ended after it belongs
+   * to the day before, which was read already: it joins the earlier focus.
+   */
   #record(entry: PomodoroEntry): void {
-    const { day, entries } = this.#state.pomodoros;
-    if (dayOf(new Date(entry.start)) === day) this.#set({ pomodoros: { day, entries: [...entries, entry] } });
+    const { day, entries, earlier } = this.#state.pomodoros;
+    const entryDay = dayOf(new Date(entry.start));
+    if (entryDay === day) {
+      this.#set({ pomodoros: { day, entries: [...entries, entry], earlier } });
+    } else if (earlier !== null) {
+      this.#set({ pomodoros: { day, entries, earlier: recentFocus([{ day: entryDay, entries: [entry] }], day, earlier) } });
+    }
     this.#write("save the pomodoro", () => this.#host.pomodoros.record(entry));
   }
 
-  /** Reads the pomodoros of the day of `now`, after the writes before it. */
+  /** Reads the pomodoros of the day of `now`, and the days before it, after the writes before it. */
   #loadPomodoros(now: Date): void {
     const day = dayOf(now);
     // Mark the day at once, so the next tick does not read it again.
-    if (day !== this.#state.pomodoros.day) this.#set({ pomodoros: { day, entries: [] } });
+    if (day !== this.#state.pomodoros.day) this.#set({ pomodoros: { day, entries: [], earlier: null } });
     this.#write("read the pomodoros of the day", async () => {
       const entries = await this.#host.pomodoros.entries(day);
-      if (this.#state.pomodoros.day === day) this.#set({ pomodoros: { day, entries } });
+      if (this.#state.pomodoros.day === day) this.#set({ pomodoros: { ...this.#state.pomodoros, entries } });
+    });
+    // On its own: the days before only feed the coach, and must not hide today's record.
+    this.#write("read the pomodoros of the days before", async () => {
+      const { pomodoros } = this.#host;
+      const before = (await pomodoros.days()).filter((d) => d < day);
+      const days = await Promise.all(before.map(async (d) => ({ day: d, entries: await pomodoros.entries(d) })));
+      if (this.#state.pomodoros.day === day) this.#set({ pomodoros: { ...this.#state.pomodoros, earlier: recentFocus(days, day) } });
     });
   }
 

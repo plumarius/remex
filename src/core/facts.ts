@@ -70,8 +70,12 @@ export function progressLine(milestone: Milestone): string {
 
 /** "today", "yesterday", "14 days ago", or "no commits yet". */
 export function ageLine(time: Date | null, today: Day): string {
-  if (time === null) return "no commits yet";
-  const days = daysBetween(dayOf(time), today);
+  return time === null ? "no commits yet" : daysAgoLine(dayOf(time), today);
+}
+
+/** "today", "yesterday", or "14 days ago". */
+export function daysAgoLine(day: Day, today: Day): string {
+  const days = daysBetween(day, today);
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
   return `${days} days ago`;

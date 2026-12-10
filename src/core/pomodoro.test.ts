@@ -7,6 +7,7 @@ import {
   durationLine,
   focusedMinutes,
   type PomodoroEntry,
+  recentFocus,
   startWork,
   stop,
   type Timer,
@@ -113,4 +114,24 @@ test("a break that ended while remex did not run ends quietly", () => {
     done: null,
     events: [],
   });
+});
+
+test("recent focus adds up the 7 days up to today and keeps the newest day of each project", () => {
+  const day = (d: string, ...entries: [string, number][]) => ({
+    day: d as Day,
+    entries: entries.map(([project, minutes]) => ({ project: project as ProjectName, intention: "x", start: "", minutes, cut: false })),
+  });
+  const days = [day("2026-12-01", ["old", 30]), day("2026-12-02", ["honk", 50]), day("2026-12-03", ["honk", 40], ["big", 5])];
+  // 2026-12-02 is 7 days before 2026-12-09: outside the 7 days, but still the last day of a project.
+  expect(Object.fromEntries(recentFocus(days, "2026-12-09" as Day))).toEqual({
+    old: { minutes: 0, lastDay: "2026-12-01" as Day },
+    honk: { minutes: 40, lastDay: "2026-12-03" as Day },
+    big: { minutes: 5, lastDay: "2026-12-03" as Day },
+  });
+
+  // Today's pomodoros go on top of the days before, without changing them.
+  const before = recentFocus(days, "2026-12-09" as Day);
+  const now = recentFocus([day("2026-12-09", ["honk", 25])], "2026-12-09" as Day, before);
+  expect(now.get(honk)).toEqual({ minutes: 65, lastDay: "2026-12-09" as Day });
+  expect(before.get(honk)).toEqual({ minutes: 40, lastDay: "2026-12-03" as Day });
 });

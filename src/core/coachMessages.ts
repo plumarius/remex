@@ -5,7 +5,8 @@
 
 import { clockTime, type Day, dayOf } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
-import { ageLine, dueLine, type FactsState, progressLine } from "./facts.ts";
+import { ageLine, daysAgoLine, dueLine, type FactsState, progressLine } from "./facts.ts";
+import { durationLine, FOCUS_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
 
@@ -44,20 +45,39 @@ export interface Destination {
 /**
  * One line per project, in the order of the config:
  *
- *   honk | milestone "Hosted honk" | due in 30 days | 11 closed, 34 open | last commit: today
- *   other | no milestone | last commit: 14 days ago
+ *   honk | milestone "Hosted honk" | due in 30 days | 11 of 45 issues closed | last commit: today | 7 days: 3h 10m | last pomodoro: today
+ *   other | no milestone | last commit: 14 days ago | no pomodoros yet
+ *
+ * `focus` is null when the pomodoro record could not be read.
  */
 export function factsBlock({
   projects,
   facts,
+  focus,
   today,
 }: {
   projects: readonly ProjectView[];
   facts: ReadonlyMap<ProjectName, FactsState>;
+  focus: ReadonlyMap<ProjectName, RecentFocus> | null;
   today: Day;
 }): string {
   if (projects.length === 0) return "No projects in the config.";
-  return projects.map((project) => [project.name, ...projectFacts(project, facts.get(project.name), today)].join(" | ")).join("\n");
+  return projects
+    .map((project) =>
+      [
+        project.name,
+        ...projectFacts(project, facts.get(project.name), today),
+        ...focusFacts(focus === null ? null : focus.get(project.name), today),
+      ].join(" | "),
+    )
+    .join("\n");
+}
+
+/** "7 days: 3h 10m | last pomodoro: yesterday", from the pomodoro record. */
+function focusFacts(focus: RecentFocus | undefined | null, today: Day): string[] {
+  if (focus === null) return ["pomodoros: could not read"];
+  if (focus === undefined) return ["no pomodoros yet"];
+  return [`${FOCUS_DAYS} days: ${durationLine(focus.minutes)}`, `last pomodoro: ${daysAgoLine(focus.lastDay, today)}`];
 }
 
 function projectFacts({ repo }: ProjectView, state: FactsState | undefined, today: Day): string[] {
