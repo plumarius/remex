@@ -4,7 +4,7 @@ import { type Destination, factsBlock, issuesList, promptFor } from "./coachMess
 import type { ProjectName } from "./config.ts";
 import type { Attention, LocalWork, MainCi, OpenPulls, Read } from "./attention.ts";
 import { QUIET } from "./testHost.ts";
-import type { Facts, FactsState } from "./facts.ts";
+import type { FactsState, Milestone } from "./facts.ts";
 import type { ProjectView } from "./projects.ts";
 import type { RepoSlug } from "./repo.ts";
 
@@ -14,10 +14,10 @@ const AT = new Date(2026, 11, 9, 10, 40);
 const name = (text: string) => text as ProjectName;
 const github = (text: string): ProjectView => ({ name: name(text), repo: { kind: "github", path: `/code/${text}`, repo: `me/${text}` as RepoSlug } });
 
-/** Facts as read, with no open milestone but the current one, if any. */
-const known = (facts: Omit<Facts, "openMilestones">, stale: string | null = null): FactsState => ({
+/** Facts as read, with `milestone` as the one open milestone, if any. */
+const known = ({ milestone, lastChange }: { milestone: Milestone | null; lastChange: Date | null }, stale: string | null = null): FactsState => ({
   kind: "known",
-  facts: { ...facts, openMilestones: facts.milestone === null ? [] : [facts.milestone] },
+  facts: { openMilestones: milestone === null ? [] : [milestone], lastChange },
   readAt: AT,
   stale,
 });

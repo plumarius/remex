@@ -10,7 +10,7 @@ import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type PomodoroSettings, type ProjectName } from "./config.ts";
 import { type Attention, type GitHubAttention, type LocalWork, type MainCi, type OpenPulls, type Read, settled } from "./attention.ts";
-import { type FactsResult, type FactsState, type MilestoneIssues, nextFactsState } from "./facts.ts";
+import { currentMilestone, type FactsResult, type FactsState, type MilestoneIssues, nextFactsState } from "./facts.ts";
 import {
   catchUp,
   durationLine,
@@ -346,7 +346,7 @@ export class Remex {
   async #readIssues(repo: RepoSlug, reading: Promise<FactsResult>): Promise<Read<MilestoneIssues | null>> {
     const read = await reading;
     if (!read.ok) return read;
-    const { milestone } = read.facts;
+    const milestone = currentMilestone(read.facts.openMilestones);
     if (milestone === null) return { ok: true, value: null };
     return settled(this.#host.readMilestoneIssues(repo, milestone.number));
   }
@@ -524,7 +524,7 @@ export class Remex {
         if (repo.kind !== "github") return [name, { kind: "no repo", note: repoNote(repo) }];
         // The current milestone is the one of the last facts read.
         const facts = this.#state.facts.get(name);
-        const current = facts?.kind === "known" ? facts.facts.milestone : undefined;
+        const current = facts?.kind === "known" ? currentMilestone(facts.facts.openMilestones) : undefined;
         const milestone = current === undefined ? "unknown" : current === null ? "none" : { title: current.title };
         const work = await this.#host
           .readDayWork(repo.repo, { milestone: current?.number ?? null, from, to })

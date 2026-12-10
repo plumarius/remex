@@ -6,7 +6,7 @@
 import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
 import { dayFile, projectFile } from "./files.ts";
 import type { Attention, LocalWork, MainCi, OpenPulls, Read } from "./attention.ts";
-import { ageLine, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
+import { ageLine, currentMilestone, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
 import type { ProjectView } from "./projects.ts";
 import type { ProjectName } from "./config.ts";
@@ -216,7 +216,8 @@ function projectFacts({ repo }: ProjectView, state: FactsState | undefined, toda
   if (repo.kind !== "github") return [`no facts: ${repoNote(repo)}`];
   if (state === undefined || state.kind === "reading") return ["facts not read yet"];
   if (state.kind === "failed") return ["cannot read GitHub"];
-  const { milestone, lastChange } = state.facts;
+  const { openMilestones, lastChange } = state.facts;
+  const milestone = currentMilestone(openMilestones);
   const parts = milestone
     ? [
         // The title is text from GitHub: JSON quotes it, so it reads as data.

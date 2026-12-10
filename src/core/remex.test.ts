@@ -604,7 +604,7 @@ test("/close uses the current milestone of the facts", async () => {
   const host = testHost({
     "me/honk": {
       ok: true,
-      facts: { milestone: { number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }, openMilestones: [], lastChange: null },
+      facts: { openMilestones: [{ number: 5, title: "Hosted honk", due: null, open: 3, closed: 1 }], lastChange: null },
     },
   });
   host.statuses = { ...OPEN };
@@ -923,7 +923,7 @@ test("the opening offers the destination of the current project, not of the firs
 /** Facts whose current milestone is number 2, `title`. */
 const withMilestone = (title: string): FactsResult => {
   const milestone = { number: 2, title, due: null, open: 1, closed: 0 };
-  return { ok: true, facts: { milestone, openMilestones: [milestone], lastChange: null } };
+  return { ok: true, facts: { openMilestones: [milestone], lastChange: null } };
 };
 
 /** A list of one open issue in the milestone `title`. */
@@ -1074,7 +1074,7 @@ test("when the facts cannot be read, the list fails too: no older milestone stan
 });
 
 test("a project with no milestone has no list; after a restart on a day already open, the first message carries it", async () => {
-  const host = testHost({ "me/honk": { ok: true, facts: { milestone: null, openMilestones: [], lastChange: null } } });
+  const host = testHost({ "me/honk": { ok: true, facts: { openMilestones: [], lastChange: null } } });
   const remex = await Remex.start(host, ONE_PROJECT);
   await remex.open();
   expect(host.issueCalls).toEqual([]);
@@ -1161,7 +1161,7 @@ test("/create creates what was shown, removes the file, reads the facts again, a
   ] as never);
   expect(host.proposalFiles).toEqual({});
   expect(reads).toBe(1);
-  expect(remex.snapshot().facts.get("honk" as ProjectName)).toMatchObject({ kind: "known", facts: { milestone: { title: "v0.2" } } });
+  expect(remex.snapshot().facts.get("honk" as ProjectName)).toMatchObject({ kind: "known", facts: { openMilestones: [{ title: "v0.2" }] } });
   expect(notes(remex).at(-1)).toBe('Created in me/honk: milestone #101 "v0.2" and milestone #102 "v0.3".');
   // /create never reaches the coach: only the next typed line does, with the news.
   expect(host.messages.length).toBe(1);

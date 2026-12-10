@@ -4,7 +4,7 @@
 
 import type { Day } from "../shared/day.ts";
 import { type Checks, failedWorkflows, type MainCi, type OpenPulls, type Pull, type Read, type Run, type WorkflowRuns } from "./attention.ts";
-import { currentMilestone, type FactsResult, type Milestone, type MilestoneIssues, type OpenIssue } from "./facts.ts";
+import type { FactsResult, Milestone, MilestoneIssues, OpenIssue } from "./facts.ts";
 import type { NewIssue, NewMilestone } from "./proposal.ts";
 import { type RepoSlug, sameRepo } from "./repo.ts";
 
@@ -100,8 +100,7 @@ export async function readFacts(gh: Gh, repo: RepoSlug): Promise<FactsResult> {
   const parsed = parseMilestones(milestones.data);
   if (parsed === null) return { ok: false, error: `unexpected milestones from GitHub for '${repo}'` };
   const lastChange = commits.ok ? parseLastChange(commits.data) : null;
-  const openMilestones = parsed.sort((a, b) => a.number - b.number);
-  return { ok: true, facts: { milestone: currentMilestone(openMilestones), openMilestones, lastChange } };
+  return { ok: true, facts: { openMilestones: parsed.sort((a, b) => a.number - b.number), lastChange } };
 }
 
 /**

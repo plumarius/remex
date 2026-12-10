@@ -3,6 +3,7 @@ import { chmod, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Day } from "../shared/day.ts";
+import { currentMilestone } from "./facts.ts";
 import type { RepoSlug } from "./repo.ts";
 import { createIssue, createMilestone, type Gh, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./github.ts";
 
@@ -32,7 +33,6 @@ test("the facts hold the current milestone and the last commit", async () => {
   expect(await readFacts(gh, repo)).toEqual({
     ok: true,
     facts: {
-      milestone: { number: 5, title: "Hosted honk", due: "2027-01-08", open: 34, closed: 11 },
       // By number, not in GitHub's order.
       openMilestones: [
         { number: 5, title: "Hosted honk", due: "2027-01-08", open: 34, closed: 11 },
@@ -93,7 +93,7 @@ test("a milestone that cannot be created says why", async () => {
 
 test("a repo with no milestone and no commits", async () => {
   const gh = fakeGh({ "/milestones": [], "/commits": [] });
-  expect(await readFacts(gh, repo)).toEqual({ ok: true, facts: { milestone: null, openMilestones: [], lastChange: null } });
+  expect(await readFacts(gh, repo)).toEqual({ ok: true, facts: { openMilestones: [], lastChange: null } });
 });
 
 /** The default branch "main", with one active workflow "ci" and no runs read yet. */
@@ -291,7 +291,7 @@ const FAKEGH = resolve(import.meta.dir, "../../dev/fakegh");
 
 test("dev/fakegh answers with two milestones for remex-demo/big", async () => {
   const result = await readFacts(spawnGh(FAKEGH), "remex-demo/big" as RepoSlug);
-  expect(result.ok && result.facts.milestone?.title).toBe("Hosted demo");
+  expect(result.ok && currentMilestone(result.facts.openMilestones)?.title).toBe("Hosted demo");
 });
 
 test("dev/fakegh answers with open pull requests for remex-demo/big", async () => {
@@ -316,7 +316,7 @@ test("dev/fakegh creates milestones and issues, keeps them with FAKEGH_STATE, an
     const due = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10) as Day;
     expect(await createMilestone(gh, big, { title: "v0.2", description: "", due })).toEqual({ ok: true, value: 4 });
     const facts = await readFacts(gh, big);
-    expect(facts.ok && facts.facts.milestone).toEqual({ number: 4, title: "v0.2", due, open: 0, closed: 0 });
+    expect(facts.ok && currentMilestone(facts.facts.openMilestones)).toEqual({ number: 4, title: "v0.2", due, open: 0, closed: 0 });
     expect(await createMilestone(gh, big, { title: "Hosted demo", description: "", due: null })).toEqual({
       ok: false,
       error: "gh: Validation Failed (HTTP 422)",
@@ -325,7 +325,7 @@ test("dev/fakegh creates milestones and issues, keeps them with FAKEGH_STATE, an
     expect(await createIssue(gh, big, { title: "Export as CSV", body: "As a file.", milestone: 4 })).toEqual({ ok: true, value: 43 });
     expect(await createIssue(gh, big, { title: "Sort", body: "", milestone: null })).toEqual({ ok: true, value: 44 });
     const again = await readFacts(gh, big);
-    expect(again.ok && again.facts.milestone?.open).toBe(1);
+    expect(again.ok && currentMilestone(again.facts.openMilestones)?.open).toBe(1);
     expect(await readMilestoneIssues(gh, big, 4)).toEqual({
       ok: true,
       value: { title: "v0.2", oldest: [{ author: "inside", number: 43, title: "Export as CSV", labels: [] }], total: 1 },
@@ -359,7 +359,6 @@ test("an empty repo has no last change, and its milestone still shows", async ()
       : { ok: true, stdout: JSON.stringify([{ number: 1, title: "First", due_on: null, open_issues: 1, closed_issues: 0 }]) };
   const result = await readFacts(gh, repo);
   expect(result.ok && result.facts).toEqual({
-    milestone: { number: 1, title: "First", due: null, open: 1, closed: 0 },
     openMilestones: [{ number: 1, title: "First", due: null, open: 1, closed: 0 }],
     lastChange: null,
   } as never);
