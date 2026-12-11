@@ -58,7 +58,7 @@ test("Tab completes a command name, prefix matches first, then fuzzy ones", () =
   expect(labels("/sp")).toEqual(["/stop"]);
   expect(labels("/s")).toEqual(["/stop", "/close"]);
   expect(labels("/QU")).toEqual(["/quit"]);
-  expect(labels("/")).toEqual(["/close", "/create", "/drop", "/pomodoro", "/project", "/quit", "/stop"]);
+  expect(labels("/")).toEqual(["/close", "/create", "/drop", "/pomodoro", "/project", "/quit", "/stop", "/week"]);
   expect(labels("/xyz")).toEqual([]);
 });
 

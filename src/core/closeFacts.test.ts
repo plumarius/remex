@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
-import { closeFactsBlock, leftOpenSummary, type MilestoneAtClose, type ProjectDay } from "./closeFacts.ts";
+import { closeFactsBlock, leftOpenSummary, weekFactsBlock, type MilestoneAtClose, type ProjectDay } from "./closeFacts.ts";
 import type { ProjectName } from "./config.ts";
 import type { MergedPr } from "./github.ts";
 import type { PomodoroEntry } from "./pomodoro.ts";
@@ -152,4 +152,22 @@ test("the summary of a day left open", () => {
   expect(leftOpenSummary([entry("honk", 25)], true)).toBe("1 pomodoro on honk");
   expect(leftOpenSummary([], true)).toBe("no pomodoros, a conversation with the coach");
   expect(leftOpenSummary([], false)).toBe("no pomodoros, remex was only started");
+});
+
+test("the facts of the week have the same lines for each project, under their 7 days", () => {
+  const block = weekFactsBlock({
+    from: "2026-12-03" as Day,
+    to: DAY,
+    projects: [github("honk")],
+    entries: [entry("honk", 25), entry("honk", 25)],
+    github: new Map([[name("honk"), read(prs([7]), 2)]]),
+    timer: IDLE,
+  });
+  expect(block).toBe(
+    [
+      "The 7 days from 2026-12-03 to 2026-12-09, today included.",
+      "Focused in total: 50m in 2 pomodoros.",
+      'honk | focused 50m in 2 pomodoros | 1 pull request merged: 1 (PR #7) for milestone "Hosted honk", 0 not | 2 issues of "Hosted honk" closed',
+    ].join("\n"),
+  );
 });

@@ -35,6 +35,11 @@ export function daysBetween(from: Day, to: Day): number {
   return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
+/** The day `count` days before `day`: daysBefore("2026-12-11", 6) -> "2026-12-05". */
+export function daysBefore(day: Day, count: number): Day {
+  return localDate(new Date(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) - count, 12));
+}
+
 /** Whether `day` is one of the `count` days up to `today`, today included. */
 export function withinDays(day: Day, today: Day, count: number): boolean {
   const ago = daysBetween(day, today);

@@ -625,6 +625,24 @@ test("/close reads the day's pomodoros, GitHub, plan and energy, and the coach c
   expect(remex.snapshot().lines.at(-1)).toEqual({ kind: "coach", text: "(close)" });
 });
 
+test("/week reads the pomodoros and GitHub of the last 7 days, and the coach shows them", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  const entry = (start: Date) => ({ project: "honk" as ProjectName, intention: "x", start: start.toISOString(), minutes: 25, cut: false });
+  // 2026-12-03 is the first of the 7 days; 2026-12-02 is out.
+  host.pomodoroEntries = [entry(new Date(2026, 11, 2, 10)), entry(new Date(2026, 11, 3, 10)), entry(new Date(2026, 11, 8, 10))];
+  host.dayWork["me/honk"] = THREE_MERGED;
+  remex.submit("/week");
+  await settle();
+  await settle();
+
+  const week = host.messages.at(-1);
+  expect(week).toMatchObject({ kind: "week", from: "2026-12-03" });
+  if (week?.kind !== "week") return;
+  expect(week.weekFacts).toStartWith("The 7 days from 2026-12-03 to 2026-12-09, today included.\nFocused in total: 50m in 2 pomodoros.");
+  expect(week.weekFacts).toContain("3 pull requests merged: PR #7, PR #8, PR #9");
+  expect(host.dayWorkCalls.at(-1)).toEqual({ repo: "me/honk", milestone: null, from: new Date(2026, 11, 3, 4, 0), to: new Date(2026, 11, 10, 4, 0) });
+});
+
 test("/close uses the current milestone of the facts", async () => {
   const host = testHost({
     "me/honk": {

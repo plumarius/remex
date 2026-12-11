@@ -4,7 +4,7 @@
 // Every number the coach uses comes from here: the model never counts.
 
 import { clockTime, type Day, dayOf, daysAgoLine, daysBetween } from "../shared/day.ts";
-import { dayFile, NOW_FILE, projectFile } from "./files.ts";
+import { dayFile, DONE_FILE, NOW_FILE, projectFile } from "./files.ts";
 import type { Attention, LocalWork, MainCi, OpenPulls, Read } from "./attention.ts";
 import { ageLine, currentMilestone, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
 import { durationLine, FOCUS_DAYS, LOOKBACK_DAYS, type RecentFocus } from "./pomodoro.ts";
@@ -42,7 +42,9 @@ export type Message =
    * /close: the facts of `day`, from closeFactsBlock. `closed` says that its
    * day file already holds the record, from an earlier /close.
    */
-  | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean };
+  | { kind: "close"; at: Date; facts: string; day: Day; dayFacts: string; closed: boolean }
+  /** /week: the facts of the last 7 days, `from` to today, from weekFactsBlock. */
+  | { kind: "week"; at: Date; facts: string; from: Day; weekFacts: string };
 
 /** The most recent day remex was used on, when it was never closed: the opening offers to close it. */
 export interface LeftOpen {
@@ -255,6 +257,7 @@ export function speaksFirst(message: Message): boolean {
       return true;
     case "you":
     case "close":
+    case "week":
       return false;
     default:
       return message satisfies never;
@@ -318,6 +321,13 @@ export function promptFor(message: Message, news: readonly string[]): string {
           : `Close the day as your rules describe. Start with the facts of the day next to the plan, then ask what is left and the exact next step. The record goes in ${file}.`,
       ].join("\n\n");
     }
+    case "week":
+      return [
+        `${time} The developer typed /week: show what moved in the 7 days from ${message.from} to today.`,
+        facts,
+        `The facts of the 7 days, from remex:\n${message.weekFacts}`,
+        `First read ${DONE_FILE}, if it exists, and name each Now finished from ${message.from} on, with its date. Then, in a short list, the numbers above that are not zero, by project. Facts only: no praise, no grade, and no word for a project with nothing. When nothing moved at all, say so in one sentence, and ask what got in the way.`,
+      ].join("\n\n");
     default:
       return message satisfies never;
   }
