@@ -4,14 +4,11 @@
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import COACH_RULES from "./coach-prompt.md" with { type: "text" };
 import { spawnClaude } from "./core/claude.ts";
 import { Coach } from "./core/coach.ts";
 import { systemPrompt } from "./core/coachPrompt.ts";
 import { remexDir } from "./core/config.ts";
-import { readIfThere } from "./core/dataFiles.ts";
-import { NOTES_FILE, notesOf } from "./core/files.ts";
 import { createIssue, createMilestone, readDayWork, readFacts, readMainCi, readMilestoneIssues, readPulls, spawnGh } from "./core/github.ts";
 import { readLocalWork } from "./core/localWork.ts";
 import { PomodoroStore } from "./core/pomodoroStore.ts";
@@ -31,7 +28,6 @@ const home = homedir();
 const dir = remexDir(process.env, home);
 // Read the projects while the renderer starts: neither waits for the other.
 const loading = loadProjects(dir, home);
-const notes = await readNotes(dir);
 
 // Ctrl+C goes through App, so remex quits the same way as with /quit.
 // A click does not move the focus: the input keeps it, so typing always works.
@@ -41,7 +37,7 @@ const renderer = await createCliRenderer({ exitOnCtrlC: false, autoFocus: false 
 // does not answer gets the dark theme.
 const mode = await renderer.waitForThemeMode(300);
 
-const { startup, folders } = await loading;
+const { startup, folders, notes } = await loading;
 const { coach: coachSettings } = settingsOf(startup);
 const coach = new Coach({
   dir,
@@ -106,18 +102,3 @@ setInterval(() => remex.tick(), 1000);
 const refreshLoop = () => void remex.refreshFacts().then(() => setTimeout(refreshLoop, REFRESH_MS));
 // The first read of the facts is part of the opening, which needs its numbers.
 void remex.open().then(() => setTimeout(refreshLoop, REFRESH_MS));
-
-/**
- * The developer's notes in me.md, or null when there are none. It runs before
- * the screen starts, so a file remex cannot read stops it with a plain message.
- */
-async function readNotes(dir: string): Promise<string | null> {
-  const file = join(dir, NOTES_FILE);
-  try {
-    return notesOf(await readIfThere(file));
-  } catch (err) {
-    const error = err as NodeJS.ErrnoException;
-    console.error(`remex: cannot read '${file}': ${error.code ?? error.message}`);
-    process.exit(1);
-  }
-}

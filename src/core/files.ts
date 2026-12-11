@@ -51,15 +51,6 @@ export function daysIn(names: readonly string[], extension: string): Day[] {
 /** The developer's notes about themselves, relative to REMEX_DIR. */
 export const NOTES_FILE = "me.md";
 
-/**
- * The developer's notes, from the text of me.md: null when there is no file
- * or it holds only blank lines.
- */
-export function notesOf(text: string | null): string | null {
-  const notes = text?.trim() ?? "";
-  return notes === "" ? null : notes;
-}
-
 /** A project's file, relative to REMEX_DIR: "projects/honk.md". */
 export function projectFile(name: ProjectName): string {
   return `projects/${name}.md`;

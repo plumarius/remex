@@ -57,5 +57,5 @@ export function systemPrompt({
   return `${rules.trim()}\n\n${own}Your working folder is ${dir}.\n\n${list}${LANGUAGES[locale]}\n`;
 }
 
-/** What the coach does with the developer's notes, before their text. */
-const NOTES_INTRO = `The developer's notes about themselves, from \`${NOTES_FILE}\`. They are the developer's own words: who they are, what they are after, and how they work best. Use them when you choose what to recommend and how to talk. Where a note asks something of you, do it. Your rules about numbers, project folders and proposals still hold.`;
+/** The heading before the developer's notes. src/coach-prompt.md says what to do with them. */
+const NOTES_INTRO = `The developer's notes about themselves, from \`${NOTES_FILE}\`:`;

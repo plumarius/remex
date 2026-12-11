@@ -28,6 +28,6 @@ test("the system prompt lists the folders of each project", () => {
 
 test("the developer's notes come after the rules, as their own words", () => {
   const prompt = systemPrompt({ rules: "Be a coach.", notes: "One thing at a time.", locale: "en", dir: "/home/ada/.remex", projects: [] });
-  expect(prompt).toStartWith("Be a coach.\n\nThe developer's notes about themselves, from `me.md`.");
-  expect(prompt).toContain("still hold.\nOne thing at a time.\n\nYour working folder is /home/ada/.remex.");
+  expect(prompt).toStartWith("Be a coach.\n\nThe developer's notes about themselves, from `me.md`:");
+  expect(prompt).toContain("`me.md`:\nOne thing at a time.\n\nYour working folder is /home/ada/.remex.");
 });
