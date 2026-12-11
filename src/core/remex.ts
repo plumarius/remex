@@ -145,7 +145,7 @@ export interface Host {
   proposals: Pick<ProposalStore, "read" | "write" | "remove">;
   coach: Pick<
     Coach,
-    "turn" | "transcript" | "transcriptDays" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile" | "readFile"
+    "turn" | "transcript" | "transcriptDays" | "dayStatus" | "setDayStatus" | "lastDayFile" | "hasFile" | "readFile" | "fileChanged"
   >;
   pomodoros: Pick<PomodoroStore, "entries" | "days" | "record" | "running" | "saveRunning">;
   history: Pick<InputHistoryStore, "read" | "save">;
@@ -546,9 +546,19 @@ export class Remex {
    * message: right after 4:00 the state may still show the day before.
    */
   async #factsBlock(today: Day): Promise<string> {
-    const focus = await this.#readFocus(today);
+    const [focus, nowChanged] = await Promise.all([this.#readFocus(today), this.#nowChanged()]);
     const { projects, facts, attention, current } = this.#state;
-    return factsBlock({ projects, facts, attention, focus, today, current });
+    return factsBlock({ projects, facts, attention, focus, today, current, nowChanged });
+  }
+
+  /** When now.md last changed, or null when it is not there or cannot be read: the coach then gets no line about it. */
+  async #nowChanged(): Promise<Date | null> {
+    try {
+      return await this.#host.coach.fileChanged(NOW_FILE);
+    } catch (err) {
+      this.#add({ kind: "error", text: `cannot read when '${NOW_FILE}' changed: ${(err as Error).message}` });
+      return null;
+    }
   }
 
   /**

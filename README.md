@@ -75,7 +75,8 @@ Enter.
 The coach keeps one thing at a time for you, across all your projects: the
 Now, in `~/.remex/now.md`, with what counts as done and the exact next step.
 When you want to start something else, it first asks what happens with the
-Now. A finished Now goes to `done.md`; a paused one, and ideas for later, go
+Now. When the Now has not moved for 3 days or more, it asks what got stuck
+and offers a smaller next step. A finished Now goes to `done.md`; a paused one, and ideas for later, go
 to `later.md`.
 
 When you start remex in the morning, the coach says where you stopped and
