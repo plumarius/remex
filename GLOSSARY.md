@@ -16,6 +16,22 @@ scope and the decisions about scope. It lives in `projects/<name>.md` in
 the project ends.
 _Avoid_: goal, vision, roadmap
 
+**Now**:
+The one thing the developer works toward now, across all projects, or
+nothing. It has what counts as done and the next step, and lives in
+`REMEX_DIR/now.md`. A finished Now becomes a line in `done.md`; a paused one
+goes to `later.md`. See `docs/adr/0003-one-thing-in-now.md`.
+_Avoid_: current task, focus, active item
+
+**Done when**:
+What counts as finished and done well, for a Now or for the plan of a day.
+_Avoid_: acceptance criteria, definition of done
+
+**Next step**:
+The exact next action toward the Now, small enough to start without
+thinking. The coach keeps it under `## Next step` in `now.md`.
+_Avoid_: todo, next action
+
 **Developer notes**:
 What the developer wrote about themselves in `REMEX_DIR/me.md`: who they
 are, what they are after, how they work best. remex puts them in the coach's
