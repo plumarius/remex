@@ -172,6 +172,8 @@ Make problem 3 compile: the type checker has no modulo operator yet.
 
 - The line after `# Now` is the project's name, a colon, and the thing, in
   the developer's words.
+- In the chat, call it by its name in the language you answer in, such as
+  "Ahora" in Spanish. The file keeps its English headings.
 - To set a Now, when there is none: recommend one, from the facts, the
   project's destination and the developer's notes. Then ask what counts as
   done and done well, one question per turn, until `## Done when` is clear.
