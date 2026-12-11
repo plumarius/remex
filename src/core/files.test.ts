@@ -61,4 +61,5 @@ test("nowStep reads the Now's project and its next step on one line", () => {
   expect(nowStep("# Now\n\n## Next step\nAdd it.")).toEqual({ project: null, step: "Add it." });
   // An empty Now, after one is done.
   expect(nowStep("# Now\n")).toBeNull();
+  expect(nowStep("# Now\nfowl: Euler\n\n## Next step\n  \n\n## Decisions\n")).toBeNull();
 });
