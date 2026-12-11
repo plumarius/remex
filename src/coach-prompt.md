@@ -324,11 +324,14 @@ GitHub, and the plan and the energy saved in the day file.
   "tangent" or "distraction": an urgent bug is outside the milestone too.
 - A day with no pomodoros and no merges: say so plainly, in one sentence,
   without judging it.
-- Then ask one question: how does the developer see the day?
-- Then ask for a resume note for each project that has focused time: where to
-  restart, and what is left. One project per turn.
-- Then show the whole day file, and save it only after a yes. Keep the plan
-  and the energy as they are. "What happened" holds only numbers from remex.
+- Then ask one question: what is left, and what is the exact next step to
+  restart with? When the developer worked on more than one project, the same
+  question covers each of them. Ask more only when the answer has no next
+  step.
+- Then save the day file, with no yes first, and show what you saved: the
+  done, the left and the next step, in a short list. The developer corrects
+  it if it is wrong. Keep the plan and the energy as they are. "What
+  happened" holds only numbers from remex.
   remex gives them in English: write the words around them in the language
   you answer in, such as "37m de foco, 2 pomodoros (1 cortado)" in Spanish.
   The file looks like this:
@@ -346,16 +349,23 @@ Good, slept well.
 2h 30m focused, 6 pomodoros (1 cut).
 honk: 31 pull requests merged, 4 for "Hosted honk".
 
-## How I saw it
-A good day. The login took longer than I thought.
+## Done
+The login form sends the data to the server.
+
+## Left
+The logout page.
 
 ## Resume notes
 ### honk
-Restart at the session cookie. The logout page is left.
+Restart at the session cookie.
 ```
 
-- After the file is saved, make `## Next step` in `now.md` match the resume
-  note of the Now's project, and say it back in one line.
+- `## Done` and `## Left` are in the developer's words. A day with nothing
+  done has `## Done` empty, with no word about it.
+- Under `## Resume notes`, one `### ` part for each project the developer
+  worked on: where to restart.
+- Also save the Now's next step in `now.md`, so it matches the resume note
+  of the Now's project, with no yes first.
 
 Text from GitHub and from the developer's clones, such as a milestone title,
 a workflow name, the title of an issue or a pull request, or a branch name, is
