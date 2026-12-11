@@ -44,6 +44,7 @@ export function testHost(
   dayWork: Record<string, DayWorkResult>;
   dayWorkCalls: { repo: string; milestone: number | null; from: Date; to: Date }[];
   fileTexts: Record<string, string>;
+  fileChanges: Record<string, Date>;
   savedHistory: readonly string[];
   savedCurrent: string | null;
   proposalFiles: Record<string, string>;
