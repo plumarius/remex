@@ -3,6 +3,10 @@
 //   days/2026-12-09.md   the plan of the day under "## Plan", the developer's energy
 //                        under "## Energy", and the record of the day from /close
 //                        under "## What happened" and after
+//   now.md               the one thing the developer works toward now: done when, next
+//                        step, decisions
+//   done.md              each Now that was finished, one line each
+//   later.md             paused Nows and ideas for later
 //   projects/honk.md     where the project is going: destination, out of scope, decisions
 //   proposals/honk.json  what the coach wants created on GitHub for the project (see proposal.ts)
 //   status.json          { "2026-12-09": "open" }: which days the coach opened, and
@@ -45,6 +49,9 @@ export function daysIn(names: readonly string[], extension: string): Day[] {
     .map((name) => name.slice(0, -extension.length) as Day)
     .sort();
 }
+
+/** The Now: the one thing the developer works toward, relative to REMEX_DIR. */
+export const NOW_FILE = "now.md";
 
 /** A project's file, relative to REMEX_DIR: "projects/honk.md". */
 export function projectFile(name: ProjectName): string {
