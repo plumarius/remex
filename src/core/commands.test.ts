@@ -21,8 +21,9 @@ test("/pomodoro takes the rest of the line as the intention", () => {
   });
 });
 
-test("/pomodoro without an intention shows the right form", () => {
-  expect(parseInput("/pomodoro")).toEqual({ kind: "error", message: "use: /pomodoro <intention>" });
+test("/pomodoro without an intention leaves it to the Now", () => {
+  expect(parseInput("/pomodoro")).toEqual({ kind: "command", command: { name: "pomodoro", intention: null } });
+  expect(parseInput("/pomodoro  ")).toEqual({ kind: "command", command: { name: "pomodoro", intention: null } });
 });
 
 test("/project takes one project name", () => {

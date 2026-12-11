@@ -5,7 +5,7 @@ import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.
 import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
 import { type Coach, isReturn, talked, type TurnResult } from "./coach.ts";
 import { factsBlock, issuesList, type LeftOpen, type Message } from "./coachMessages.ts";
-import { dayFile, isClosed, partOf, projectFile } from "./files.ts";
+import { dayFile, isClosed, NOW_FILE, nowStep, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
 import { EXAMPLE_CONFIG, type PomodoroSettings, type ProjectName } from "./config.ts";
@@ -648,7 +648,8 @@ export class Remex {
         this.quit();
         return;
       case "pomodoro":
-        this.#startPomodoro(command.intention);
+        if (command.intention === null) void this.#startPomodoroOnNow();
+        else this.#startPomodoro(command.intention);
         return;
       case "project":
         this.selectProject(command.project);
@@ -752,6 +753,30 @@ export class Remex {
     this.#set({ current: name });
     this.#write("save the current project", () => this.#host.current.save(name));
     if (note === "say") this.#add({ kind: "note", text: `current project: ${name}` });
+  }
+
+  /**
+   * /pomodoro with no intention: the Now's next step is the intention, when
+   * the Now is on the current project. Never rejects: a problem is an error line.
+   */
+  async #startPomodoroOnNow(): Promise<void> {
+    if (this.#refuseWhileWorking()) return;
+    let text: string | null;
+    try {
+      text = await this.#host.coach.readFile(NOW_FILE);
+    } catch (err) {
+      this.#add({ kind: "error", text: `cannot read '${NOW_FILE}': ${(err as Error).message}` });
+      return;
+    }
+    const now = text === null ? null : nowStep(text);
+    const current = this.#state.current;
+    if (now === null) {
+      this.#add({ kind: "error", text: `no next step in '${NOW_FILE}': give an intention, such as '/pomodoro server login'` });
+    } else if (now.project !== null && current !== null && now.project !== current) {
+      this.#add({ kind: "error", text: `the Now is on ${now.project}: '/project ${now.project}' first, or give an intention` });
+    } else {
+      this.#startPomodoro(now.step);
+    }
   }
 
   /** Starts work on the current project. A break that runs ends: the user chose to work again. */

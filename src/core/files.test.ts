@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
 import type { ProjectName } from "./config.ts";
-import { dayFile, daysIn, isClosed, lastDayBefore, partOf, projectFile } from "./files.ts";
+import { dayFile, daysIn, isClosed, lastDayBefore, nowStep, partOf, projectFile } from "./files.ts";
 
 test("a day's file is named by its date", () => {
   expect(dayFile("2026-12-09" as Day)).toBe("days/2026-12-09.md");
@@ -49,4 +49,16 @@ test("the days that file names are named after, oldest first", () => {
     "2026-12-07",
     "2026-12-09",
   ] as Day[]);
+});
+
+test("nowStep reads the Now's project and its next step on one line", () => {
+  expect(nowStep("# Now\nfowl: Euler 1 to 10\n\n## Done when\n- all pass\n\n## Next step\nAdd the modulo\noperator.\n")).toEqual({
+    project: "fowl",
+    step: "Add the modulo operator.",
+  });
+  // A thing with no project before a colon still has its step.
+  expect(nowStep("# Now\nEuler 1 to 10\n\n## Next step\nAdd it.")).toEqual({ project: null, step: "Add it." });
+  expect(nowStep("# Now\n\n## Next step\nAdd it.")).toEqual({ project: null, step: "Add it." });
+  // An empty Now, after one is done.
+  expect(nowStep("# Now\n")).toBeNull();
 });
