@@ -65,14 +65,14 @@ _Avoid_: trend, streak, activity
 
 **Close of the day**:
 What `/close` does: the coach sets the facts of the day (focused time, pull
-requests merged, issues closed) next to the plan of the morning, asks how the
-developer saw the day, and saves the record under "What happened" in the
-day's file. A day with that part is closed.
+requests merged, issues closed) next to the plan of the morning, asks what is
+left and the exact next step, and saves the record, with no yes first, under
+"What happened" and after in the day's file. A day with that part is closed.
 _Avoid_: retro, review, end-of-day report
 
 **Resume note**:
-For one project, where to restart and what is left, written at the close of
-the day. The next opening reads it.
+For one project, where to restart, written at the close of the day. The next
+opening reads it. For the Now's project it is also the Now's next step.
 _Avoid_: handoff, todo
 
 **Day left open**:

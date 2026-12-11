@@ -28,8 +28,9 @@ suggests one task of that size.
 3. **Plan the next step.** Ask the coach to define where a project ends, or to
    split a milestone into issues. It writes a proposal, and remex shows it in
    full. `/create` creates it on GitHub, and `/drop` throws it away.
-4. **Evening.** `/close` puts the day's numbers next to the morning plan, asks
-   how you saw the day, and saves where to restart tomorrow.
+4. **Evening.** `/close` puts the day's numbers next to the morning plan,
+   asks one question, what is left and the exact next step, saves it, and
+   shows you what it saved.
 
 ## Run it
 

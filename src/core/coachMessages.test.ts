@@ -350,7 +350,7 @@ test("/close sends the facts of the day, and asks for the close, or to show a re
   const first = promptFor({ ...close, closed: false }, []);
   expect(first).toStartWith("[18:05] The developer typed /close: close the day 2026-12-09.");
   expect(first).toContain("The facts of the day 2026-12-09, from remex:\nThe day 2026-12-09, ...");
-  expect(first).toContain("The record goes in days/2026-12-09.md.");
+  expect(first).toContain("then ask what is left and the exact next step. The record goes in days/2026-12-09.md.");
 
   const again = promptFor({ ...close, closed: true }, []);
   expect(again).toContain("days/2026-12-09.md already holds the record of this day. Show the record as it is, and ask whether to redo it.");
