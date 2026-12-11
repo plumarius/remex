@@ -6,8 +6,8 @@ import { fuzzyMatch } from "../shared/fuzzy.ts";
 /** A command that parsed, with its arguments. */
 export type Command =
   | { name: "quit" }
-  /** On the current project. */
-  | { name: "pomodoro"; intention: string }
+  /** On the current project. A null intention means the next step of the Now. */
+  | { name: "pomodoro"; intention: string | null }
   /** `project` is checked against the config later: the parser does not know it. */
   | { name: "project"; project: string }
   | { name: "stop" }
@@ -33,6 +33,8 @@ interface CommandArg {
   syntax: string;
   /** Where Tab finds its values. Without one, Tab completes nothing there. */
   values?: ValueSource;
+  /** The command works without it. Only the last argument can be optional. */
+  optional?: true;
 }
 
 interface CommandSpec {
@@ -48,8 +50,8 @@ const COMMANDS: Record<string, CommandSpec> = {
   quit: { summary: "Leave remex", args: [], parse: () => ({ name: "quit" }) },
   pomodoro: {
     summary: "Start a focus block on the current project",
-    args: [{ syntax: "<intention>" }],
-    parse: ([intention = ""]) => ({ name: "pomodoro", intention }),
+    args: [{ syntax: "<intention>", optional: true }],
+    parse: ([intention]) => ({ name: "pomodoro", intention: intention ?? null }),
   },
   project: {
     summary: "Select the project you work on",
@@ -73,7 +75,8 @@ export function isCommand(line: string): boolean {
  *   parseInput("hello")                  -> { kind: "chat", text: "hello" }
  *   parseInput("/quit")                  -> { kind: "command", command: { name: "quit" } }
  *   parseInput("/pomodoro server login") -> { ..., command: { name: "pomodoro", intention: "server login" } }
- *   parseInput("/pomodoro")              -> { kind: "error", message: "use: /pomodoro <intention>" }
+ *   parseInput("/pomodoro")              -> { ..., command: { name: "pomodoro", intention: null } }
+ *   parseInput("/project")               -> { kind: "error", message: "use: /project <project>" }
  *   parseInput("/foo")                   -> { kind: "error", message: "unknown command '/foo'" }
  */
 export function parseInput(line: string): Input {
@@ -85,7 +88,8 @@ export function parseInput(line: string): Input {
   if (!spec) return { kind: "error", message: `unknown command '/${name}'` };
 
   const words = splitArgs(rest, spec.args.length);
-  if (words.length !== spec.args.length) return { kind: "error", message: `use: ${usage(name, spec)}` };
+  const required = spec.args.filter((arg) => !arg.optional).length;
+  if (words.length < required || words.length > spec.args.length) return { kind: "error", message: `use: ${usage(name, spec)}` };
   return { kind: "command", command: spec.parse(words) };
 }
 

@@ -57,6 +57,7 @@ is a command:
 | Command | What it does |
 |---|---|
 | `/pomodoro server login` | Starts 25 minutes of work on the current project, with the intention "server login". A 5 minute break follows by itself. |
+| `/pomodoro` | The same, with the next step of the Now in `now.md` as the intention. The Now must be on the current project. |
 | `/stop` | Ends the pomodoro early, and its minutes still count. During a break, ends the break. |
 | `/project remex` | Makes `remex` the current project. A click on it in the sidebar does the same. |
 | `/create` | Creates on GitHub the milestones and issues of the proposal remex shows. |

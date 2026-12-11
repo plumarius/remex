@@ -342,11 +342,28 @@ test("a second /pomodoro while one runs is an error and keeps the running one", 
   expect(timerLines(remex).at(-1)).toBe("pomodoro 1 on honk is still running: '/stop' ends it");
 });
 
-test("a missing intention shows the right form", async () => {
+test("/pomodoro with no intention works on the Now's next step", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  host.fileTexts["now.md"] = "# Now\nhonk: hosted demo\n\n## Next step\nWrite the /login\nroute.\n";
+  remex.submit("/pomodoro");
+  await settle();
+  expect(remex.snapshot().timer).toMatchObject({ kind: "work", project: "honk", intention: "Write the /login route." });
+});
+
+test("/pomodoro with no intention and no next step says to give one", async () => {
   const { remex } = await startAt(at(0), OPEN);
   remex.submit("/pomodoro");
-  remex.submit("/stop");
-  expect(timerLines(remex)).toEqual(["use: /pomodoro <intention>", "no pomodoro or break is running"]);
+  await settle();
+  expect(timerLines(remex)).toEqual(["no next step in 'now.md': give an intention, such as '/pomodoro server login'"]);
+  expect(remex.snapshot().timer).toEqual({ kind: "idle" });
+});
+
+test("/pomodoro with no intention refuses a Now on another project", async () => {
+  const { host, remex } = await startAt(at(0), OPEN);
+  host.fileTexts["now.md"] = "# Now\nfowl: Euler 1 to 10\n\n## Next step\nAdd the modulo operator.\n";
+  remex.submit("/pomodoro");
+  await settle();
+  expect(timerLines(remex)).toEqual(["the Now is on fowl: '/project fowl' first, or give an intention"]);
   expect(remex.snapshot().timer).toEqual({ kind: "idle" });
 });
 

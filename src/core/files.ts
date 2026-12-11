@@ -55,6 +55,34 @@ export function daysIn(names: readonly string[], extension: string): Day[] {
 /** The Now: the one thing the developer works toward, relative to REMEX_DIR. */
 export const NOW_FILE = "now.md";
 
+/** What remex reads in now.md: the Now's project and its next step, on one line. */
+export interface NowStep {
+  /** The name before the colon on the line after "# Now", or null when that line has none. */
+  project: string | null;
+  step: string;
+}
+
+/**
+ * The Now's project and next step, from the text of now.md, or null when it
+ * has no next step:
+ *
+ *   nowStep("# Now\nfowl: Euler 1 to 10\n\n## Next step\nAdd the modulo\noperator.") -> { project: "fowl", step: "Add the modulo operator." }
+ */
+export function nowStep(markdown: string): NowStep | null {
+  const next = partOf(markdown, "Next step");
+  if (next === null) return null;
+  const lines = markdown.split("\n");
+  const start = lines.findIndex((line) => line.trim() === "# Now");
+  const title = start === -1 ? undefined : lines.slice(start + 1).find((line) => line.trim() !== "");
+  return { project: title === undefined || title.startsWith("#") ? null : nameBefore(title), step: next.split(/\s+/).join(" ") };
+}
+
+/** "fowl" in "fowl: Euler 1 to 10", or null with nothing before a colon. */
+function nameBefore(line: string): string | null {
+  const name = line.split(":")[0]?.trim() ?? "";
+  return line.includes(":") && name !== "" ? name : null;
+}
+
 /** The developer's notes about themselves, relative to REMEX_DIR. */
 export const NOTES_FILE = "me.md";
 
