@@ -305,10 +305,11 @@ test("the opening asks for the plan and names the files to read", () => {
   const prompt = promptFor({ kind: "opening", at: AT, facts: "honk | no milestone", issues: null, lastDay: "days/2026-12-08.md", destination: NO_FILE, leftOpen: null }, []);
   expect(prompt).toStartWith("[10:40] remex started. This is the first start of the day 2026-12-09.\n\nFacts from remex:\nhonk | no milestone");
   expect(prompt).toContain("First read now.md and days/2026-12-08.md, if they exist.");
-  expect(prompt).toContain("When now.md holds a Now, start from it: say the Now and its next step in one line.");
-  // The opening ends with the energy question; the suggestion comes after the answer.
-  expect(prompt).toContain("how much energy does the developer have today?");
-  expect(prompt).toContain("After the answer, suggest one thing to do first");
+  expect(prompt).toContain("where the developer stopped and the exact next step: from the Now in now.md, or else from the resume notes in days/2026-12-08.md.");
+  // The opening ends with the time and energy question; the suggestion comes after the answer.
+  expect(prompt).toContain("how much time and energy does the developer have today?");
+  expect(prompt).toContain("After the answer, suggest one task for today");
+  expect(prompt).toContain("Do not list the other projects.");
   expect(prompt).not.toContain("by the end of today");
   expect(prompt).toContain('save it under "## Plan" in days/2026-12-09.md.');
 });
@@ -326,7 +327,7 @@ test("a later start gets a welcome back, not a new opening", () => {
   expect(prompt).not.toContain("save it under");
   // A day whose opening only made an offer, or was cut short, still gets its plan.
   // A day with no plan gets a suggestion; the rules decide whether to ask about energy first.
-  expect(prompt).toContain("If the day has no plan yet, suggest one thing to do first, as your rules describe");
+  expect(prompt).toContain("If the day has no plan yet, suggest one task, as your rules describe");
 });
 
 test("with no destination file, the opening offers to define it once the plan is saved", () => {
@@ -357,7 +358,7 @@ test("/close sends the facts of the day, and asks for the close, or to show a re
 
 test("the opening asks for the resume notes of the last day file", () => {
   const prompt = promptFor({ kind: "opening", at: AT, facts: "", issues: null, lastDay: "days/2026-12-08.md", destination: NO_FILE, leftOpen: null }, []);
-  expect(prompt).toContain("When days/2026-12-08.md has resume notes, say in a few words where the developer wanted to restart.");
+  expect(prompt).toContain("or else from the resume notes in days/2026-12-08.md.");
 });
 
 test("a day left open: the offer comes first, in one sentence, with its facts for a close", () => {

@@ -76,6 +76,10 @@ When you want to start something else, it first asks what happens with the
 Now. A finished Now goes to `done.md`; a paused one, and ideas for later, go
 to `later.md`.
 
+When you start remex in the morning, the coach says where you stopped and
+the exact next step, asks how much time and energy you have, and suggests
+one task of that size, with what counts as done.
+
 There is always a current project. The sidebar marks it with `>`, and the
 coach hears it with each message. While a pomodoro runs, the current project
 cannot change. If remex stops in the middle of a pomodoro, the pomodoro goes
