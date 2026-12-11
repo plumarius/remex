@@ -134,6 +134,14 @@ test("the opening carries the facts as they are after the first read", async () 
   expect(host.messages[0]).toMatchObject({ kind: "opening", facts: "current project: honk\nhonk | cannot read GitHub | no pomodoro in 90 days" });
 });
 
+test("a Now that has not moved for days reaches the coach in the facts", async () => {
+  const host = testHost({ "me/honk": { ok: false, error: "no network" } });
+  host.fileChanges["now.md"] = new Date(2026, 11, 1, 12, 0);
+  const remex = await Remex.start(host, ONE_PROJECT);
+  await remex.open();
+  expect(host.messages[0]).toMatchObject({ facts: "current project: honk\nnow.md: not changed in 8 days\nhonk | cannot read GitHub | no pomodoro in 90 days" });
+});
+
 test("a red main and open pull requests reach the coach; each refresh reads them again, and each fails on its own", async () => {
   const host = testHost({ "me/honk": { ok: false, error: "no network" } });
   host.attention["me/honk"] = {

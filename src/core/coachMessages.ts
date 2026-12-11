@@ -3,7 +3,7 @@
 //
 // Every number the coach uses comes from here: the model never counts.
 
-import { clockTime, type Day, dayOf, daysAgoLine } from "../shared/day.ts";
+import { clockTime, type Day, dayOf, daysAgoLine, daysBetween } from "../shared/day.ts";
 import { dayFile, NOW_FILE, projectFile } from "./files.ts";
 import type { Attention, LocalWork, MainCi, OpenPulls, Read } from "./attention.ts";
 import { ageLine, currentMilestone, dueLine, type FactsState, type MilestoneIssues, plural, progressLine } from "./facts.ts";
@@ -72,7 +72,10 @@ export interface Destination {
  *     ../honk-csv (csv): changes not committed | 2 commits not pushed | last change yesterday
  *   other | no milestone | last commit: 14 days ago | no pomodoro in 90 days
  *
- * `focus` is null when the pomodoro record could not be read.
+ * `focus` is null when the pomodoro record could not be read. `nowChanged` is
+ * when now.md last changed, or null without one: a Now that has not moved in
+ * STUCK_DAYS days or more gets a line after the current project, such as
+ * "now.md: not changed in 4 days".
  */
 export function factsBlock({
   projects,
@@ -81,6 +84,7 @@ export function factsBlock({
   focus,
   today,
   current,
+  nowChanged,
 }: {
   projects: readonly ProjectView[];
   facts: ReadonlyMap<ProjectName, FactsState>;
@@ -89,6 +93,7 @@ export function factsBlock({
   focus: ReadonlyMap<ProjectName, RecentFocus> | null;
   today: Day;
   current: ProjectName | null;
+  nowChanged: Date | null;
 }): string {
   if (projects.length === 0) return "No projects in the config.";
   const lines = projects.flatMap((project) => {
@@ -96,7 +101,17 @@ export function factsBlock({
     const needs = attention.get(project.name);
     return [line.join(" | "), ...(needs === undefined ? [] : attentionLines(needs, today)).map((text) => `  ${text}`)];
   });
-  return [...(current === null ? [] : [`current project: ${current}`]), ...lines].join("\n");
+  return [...(current === null ? [] : [`current project: ${current}`]), ...nowLine(nowChanged, today), ...lines].join("\n");
+}
+
+/** How many days without a change make the Now look stuck to the coach. */
+const STUCK_DAYS = 3;
+
+/** "now.md: not changed in 4 days", when the Now has not moved in STUCK_DAYS days or more. */
+function nowLine(changed: Date | null, today: Day): string[] {
+  if (changed === null) return [];
+  const days = daysBetween(dayOf(changed), today);
+  return days < STUCK_DAYS ? [] : [`${NOW_FILE}: not changed in ${days} days`];
 }
 
 /** The lines under a project's line, one for each thing that needs attention, such as 'main: "ci" failed today at 14:05'. */

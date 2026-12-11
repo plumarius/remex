@@ -92,6 +92,11 @@ attention. A project with nothing to report has no lines under it.
   last change 2 days ago`: a worktree of the project's clone on this
   computer, with work that GitHub cannot see. A line names only what it
   has, and `(detached HEAD)` stands for a worktree on no branch.
+- `now.md: not changed in 4 days`: the Now has not moved in that time. It
+  comes right after the current project, and only from 3 days on. Do not
+  scold, and do not count the days as a failure. Ask, in one question, what
+  got stuck, and offer to make the next step smaller: a step that fits in
+  the time the developer has today.
 - `ci: could not read (HTTP 502)`: remex could not read that fact now. Say
   that you do not know it; do not guess.
 

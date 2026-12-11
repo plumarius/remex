@@ -24,6 +24,7 @@ const known = ({ milestone, lastChange }: { milestone: Milestone | null; lastCha
 
 test("the facts block has one line per project, with a milestone and without", () => {
   const block = factsBlock({
+    nowChanged: null,
     attention: new Map(),
     projects: [github("honk"), github("other")],
     facts: new Map([
@@ -53,6 +54,7 @@ test("a workflow that failed on the default branch gets a line under its project
   const ci = (read: Read<MainCi>): Attention => ({ ...QUIET, github: { ...QUIET.github, ci: read } });
   const projects = ["red", "green", "unread", "down", "waiting"].map(github);
   const block = factsBlock({
+    nowChanged: null,
     attention: new Map([
       [
         name("red"),
@@ -95,6 +97,7 @@ test("open pull requests get lines under their project", () => {
   const pulls = (read: Read<OpenPulls>): Attention => ({ ...QUIET, github: { ...QUIET.github, pulls: read } });
   const pull = { number: 25, title: "chore: release 0.4.0", opened: new Date(2026, 11, 6, 10, 0), draft: false, checks: "pass", conflicts: false } as const;
   const block = factsBlock({
+    nowChanged: null,
     attention: new Map([
       [
         name("busy"),
@@ -146,6 +149,7 @@ test("open pull requests get lines under their project", () => {
 test("worktrees with work only on this computer get lines under their project, after the GitHub lines", () => {
   const local = (read: Read<LocalWork>): Attention => ({ ...QUIET, local: read });
   const block = factsBlock({
+    nowChanged: null,
     attention: new Map([
       [
         name("honk"),
@@ -190,6 +194,7 @@ test("worktrees with work only on this computer get lines under their project, a
 
 test("the facts block says when facts could not be read, with no numbers", () => {
   const block = factsBlock({
+    nowChanged: null,
     attention: new Map(),
     projects: [github("failed"), github("waiting"), github("stale"), { name: name("local"), repo: { kind: "local", path: "/code/local" } }],
     facts: new Map<ProjectName, FactsState>([
@@ -212,6 +217,7 @@ test("the facts block says when facts could not be read, with no numbers", () =>
 
 test("a milestone title from GitHub is quoted as data", () => {
   const block = factsBlock({
+    nowChanged: null,
     attention: new Map(),
     projects: [github("honk")],
     facts: new Map([
@@ -370,4 +376,21 @@ test("a day left open: the offer comes first, in one sentence, with its facts fo
   expect(prompt).toContain("The facts of the day 2026-12-08, from remex:\nThe day 2026-12-08, ...");
   expect(prompt).toContain("Today's opening, after the developer answered the offer. First read");
   expect(prompt.indexOf("left open")).toBeLessThan(prompt.indexOf("Today's opening"));
+});
+
+test("a Now that has not changed in 3 days or more gets a line after the current project", () => {
+  const withProject = (nowChanged: Date | null) =>
+    factsBlock({
+      projects: [{ name: "honk" as ProjectName, repo: { kind: "problem", note: "not a git clone" } }],
+      facts: new Map(),
+      attention: new Map(),
+      focus: new Map(),
+      today: TODAY,
+      current: "honk" as ProjectName,
+      nowChanged,
+    });
+  expect(withProject(new Date(2026, 11, 5, 9, 0))).toStartWith("current project: honk\nnow.md: not changed in 4 days\nhonk |");
+  expect(withProject(new Date(2026, 11, 6, 23, 0))).toStartWith("current project: honk\nnow.md: not changed in 3 days\nhonk |");
+  expect(withProject(new Date(2026, 11, 7, 9, 0))).toStartWith("current project: honk\nhonk |");
+  expect(withProject(null)).toStartWith("current project: honk\nhonk |");
 });

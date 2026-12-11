@@ -125,6 +125,8 @@ export function testHost(
       host.createdIssues.push({ repo, issue });
       return { ok: true as const, value: 200 + host.createdIssues.length };
     },
+    /** What coach.fileChanged() gives, by path, such as "now.md". */
+    fileChanges: {} as Record<string, Date>,
     /** What coach.readFile() reads, by path, such as "days/2026-12-09.md". */
     fileTexts: {} as Record<string, string>,
     coach: {
@@ -145,6 +147,7 @@ export function testHost(
       lastDayFile: async () => null,
       hasFile: async (path: string) => host.files.has(path),
       readFile: async (path: string) => host.fileTexts[path] ?? null,
+      fileChanged: async (path: string) => host.fileChanges[path] ?? null,
       transcriptDays: async () => Object.keys(host.transcripts).sort() as Day[],
     },
     pomodoros: {

@@ -1,6 +1,7 @@
 // The coach's side of a day: one Claude session per remex day, resumed on
 // each turn, and the day's transcript. Built after scribe's app/session.ts.
 
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { type Day, dayOf } from "../shared/day.ts";
 import type { Attempt, Claude } from "./claude.ts";
@@ -126,6 +127,16 @@ export class Coach {
   /** The text of the file `path`, relative to REMEX_DIR, such as "days/2026-12-09.md", or null when it is not there. */
   async readFile(path: string): Promise<string | null> {
     return readIfThere(join(this.#dir, path));
+  }
+
+  /** When the file `path`, relative to REMEX_DIR, last changed, or null when it is not there. */
+  async fileChanged(path: string): Promise<Date | null> {
+    try {
+      return (await stat(join(this.#dir, path))).mtime;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw err;
+    }
   }
 
   /** Where `day` stands. */
