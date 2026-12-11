@@ -36,6 +36,7 @@ test("a valid config gives each project with its repo and its folders, in file o
       { name: "alpha", folders: [join(dir, "alpha")] },
       { name: "gone", folders: [join(dir, "notes")] },
     ],
+    notes: null,
   } as never);
 });
 
@@ -44,6 +45,7 @@ test("a config remex cannot use gives no projects, and says why", async () => {
   expect(await loadProjects(dir, "/home/ada")).toEqual({
     startup: { kind: "missing", file: join(dir, "config.json") },
     folders: [],
+    notes: null,
   });
 });
 
@@ -59,4 +61,24 @@ test("a folder that holds the data folder is left out of the folders the coach r
   );
   const { folders } = await loadProjects(dir, "/home/ada");
   expect(folders).toEqual([{ name: "dotfiles", folders: [join(top, "dotfiles-notes")] }] as never);
+});
+
+test("the developer's notes come trimmed, and a blank me.md is none", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "remex-projects-"));
+  await writeFile(join(dir, "config.json"), JSON.stringify({ projects: [] }));
+  await writeFile(join(dir, "me.md"), "\nOne thing at a time.\n\n");
+  expect((await loadProjects(dir, "/home/ada")).notes).toBe("One thing at a time.");
+  await writeFile(join(dir, "me.md"), " \n\n");
+  expect((await loadProjects(dir, "/home/ada")).notes).toBeNull();
+});
+
+test("a me.md remex cannot read makes the start invalid, naming the file", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "remex-projects-"));
+  await writeFile(join(dir, "config.json"), JSON.stringify({ projects: [] }));
+  await $`mkdir ${dir}/me.md`;
+  expect(await loadProjects(dir, "/home/ada")).toEqual({
+    startup: { kind: "invalid", file: join(dir, "me.md"), problem: "it is a folder, not a file" },
+    folders: [],
+    notes: null,
+  });
 });
