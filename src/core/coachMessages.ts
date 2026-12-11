@@ -277,13 +277,9 @@ export function promptFor(message: Message, news: readonly string[]): string {
         ...issuesPart(message.issues),
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
-        `When ${NOW_FILE} holds a Now, start from it: say the Now and its next step in one line.`,
-        "Then say 2 to 4 sentences: one concrete fact about the current project, one line for each other project, and one short question: how much energy does the developer have today?",
-        "After the answer, suggest one thing to do first, as your rules describe.",
-        "When a project's facts could not be read, say so in plain words, with no numbers for it.",
-        ...(message.lastDay === null
-          ? []
-          : [`When ${message.lastDay} has resume notes, say in a few words where the developer wanted to restart.`]),
+        `Then say at most 3 short sentences. First, in one or two lines, where the developer stopped and the exact next step: from the Now in ${NOW_FILE}${message.lastDay === null ? "" : `, or else from the resume notes in ${message.lastDay}`}. Then a fact about another project only when it is urgent, such as main failing. Then one short question: how much time and energy does the developer have today?`,
+        "Do not list the other projects. When a project's facts could not be read and it matters today, say so in plain words, with no numbers for it.",
+        "After the answer, suggest one task for today, as your rules describe.",
         `What the developer decides to do is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
         destination.exists
           ? `${file} says where ${destination.project} is going. Set new ideas against it today.`
@@ -294,7 +290,7 @@ export function promptFor(message: Message, news: readonly string[]): string {
       return [
         `${time} remex started again, later the same day.`,
         facts,
-        `Welcome the developer back in at most 2 short sentences, such as one about the plan of the day: read it under "## Plan" in ${dayFile(dayOf(message.at))}, if it exists, and the next step in ${NOW_FILE}. Do not open the day again, and do not repeat the facts. If the day has no plan yet, suggest one thing to do first, as your rules describe, and save what the developer decides as the plan.`,
+        `Welcome the developer back in at most 2 short sentences, such as one about the plan of the day: read it under "## Plan" in ${dayFile(dayOf(message.at))}, if it exists, and the next step in ${NOW_FILE}. Do not open the day again, and do not repeat the facts. If the day has no plan yet, suggest one task, as your rules describe, and save what the developer decides as the plan.`,
       ].join("\n\n");
     case "close": {
       const file = dayFile(message.day);

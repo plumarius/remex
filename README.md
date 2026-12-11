@@ -15,12 +15,13 @@ next.
 The coach starts from facts. Each morning it reads what remex gathered: the milestone and its due date, the issues
 closed, a red CI on main, the pull requests you left open, the commits you
 never pushed, and the minutes you spent on each project this week. Then it
-asks for your plan and your energy.
+says where you stopped, asks how much time and energy you have, and
+suggests one task of that size.
 
 ## A day with remex
 
-1. **Morning.** The coach opens with the facts, as in the screenshot, and
-   saves your plan.
+1. **Morning.** The coach says where you stopped and the next step, asks
+   how much time and energy you have, and suggests one task of that size.
 2. **Work.** `/pomodoro fix the deploy` starts 25 minutes on the current
    project. The status bar counts down, and the sidebar adds up your focused
    time.
@@ -75,6 +76,10 @@ Now, in `~/.remex/now.md`, with what counts as done and the exact next step.
 When you want to start something else, it first asks what happens with the
 Now. A finished Now goes to `done.md`; a paused one, and ideas for later, go
 to `later.md`.
+
+When you start remex in the morning, the coach says where you stopped and
+the exact next step, asks how much time and energy you have, and suggests
+one task of that size, with what counts as done.
 
 There is always a current project. The sidebar marks it with `>`, and the
 coach hears it with each message. While a pomodoro runs, the current project
