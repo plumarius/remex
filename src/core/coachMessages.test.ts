@@ -316,6 +316,7 @@ test("the opening asks for the plan and names the files to read", () => {
   expect(prompt).toContain("how much time and energy does the developer have today?");
   expect(prompt).toContain("After the answer, suggest one task for today");
   expect(prompt).toContain("Do not list the other projects.");
+  expect(prompt).toContain("When the facts say that now.md has not changed in days, the question is instead what got stuck");
   expect(prompt).not.toContain("by the end of today");
   expect(prompt).toContain('save it under "## Plan" in days/2026-12-09.md.');
 });

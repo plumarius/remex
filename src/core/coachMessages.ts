@@ -292,7 +292,7 @@ export function promptFor(message: Message, news: readonly string[]): string {
         ...issuesPart(message.issues),
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
-        `Then say at most 3 short sentences. First, in one or two lines, where the developer stopped and the exact next step: from the Now in ${NOW_FILE}${message.lastDay === null ? "" : `, or else from the resume notes in ${message.lastDay}`}. Then a fact about another project only when it is urgent, such as main failing. Then one short question: how much time and energy does the developer have today?`,
+        `Then say at most 3 short sentences. First, in one or two lines, where the developer stopped and the exact next step: from the Now in ${NOW_FILE}${message.lastDay === null ? "" : `, or else from the resume notes in ${message.lastDay}`}. Then a fact about another project only when it is urgent, such as main failing. Then one short question: how much time and energy does the developer have today? When the facts say that ${NOW_FILE} has not changed in days, the question is instead what got stuck, as your rules describe, and the time and energy come after its answer.`,
         "Do not list the other projects. When a project's facts could not be read and it matters today, say so in plain words, with no numbers for it.",
         "After the answer, suggest one task for today, as your rules describe.",
         `What the developer decides to do is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
