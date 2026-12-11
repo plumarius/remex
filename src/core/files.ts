@@ -86,6 +86,9 @@ function nameBefore(line: string): string | null {
 /** The developer's notes about themselves, relative to REMEX_DIR. */
 export const NOTES_FILE = "me.md";
 
+/** Each Now that was finished, one line each, relative to REMEX_DIR. */
+export const DONE_FILE = "done.md";
+
 /** A project's file, relative to REMEX_DIR: "projects/honk.md". */
 export function projectFile(name: ProjectName): string {
   return `projects/${name}.md`;

@@ -1,6 +1,7 @@
 // The facts of one day, for the close of the day: focused time from the
 // pomodoro record, the pull requests and issues from GitHub, and the plan and
-// the energy of the day. Built in code and given to the coach as text, like the facts
+// the energy of the day. The facts of the last 7 days, for /week, have the
+// same lines for each project. Built in code and given to the coach as text, like the facts
 // block: the model never counts.
 //
 //   The day 2026-12-09, from 04:00 to 04:00 the next morning.
@@ -45,6 +46,54 @@ export function closeFactsBlock({
   /** The timer now: a running pomodoro is not in `entries` yet. */
   timer: Timer;
 }): string {
+  const lines = [
+    `The day ${day}, from 04:00 to 04:00 the next morning.`,
+    ...workLines({ projects, entries, github, timer }),
+    plan === null ? "No plan was saved for the day." : `The plan of the day:\n${plan}`,
+    energy === null ? "No energy was saved for the day." : `The energy of the day:\n${energy}`,
+  ];
+  return lines.join("\n");
+}
+
+/**
+ * The facts of the last 7 days, `from` to `to`, today included, for /week:
+ *
+ *   The 7 days from 2026-12-05 to 2026-12-11, today included.
+ *   Focused in total: 6h 15m in 15 pomodoros (2 cut).
+ *   honk | focused 6h 15m in 15 pomodoros (2 cut) | 4 pull requests merged: ... | 3 issues of "Hosted honk" closed
+ */
+export function weekFactsBlock({
+  from,
+  to,
+  projects,
+  entries,
+  github,
+  timer,
+}: {
+  from: Day;
+  to: Day;
+  projects: readonly ProjectView[];
+  /** The pomodoros of the 7 days, finished and cut. */
+  entries: readonly PomodoroEntry[];
+  github: ReadonlyMap<ProjectName, ProjectDay>;
+  /** The timer now: a running pomodoro is not in `entries` yet. */
+  timer: Timer;
+}): string {
+  return [`The 7 days from ${from} to ${to}, today included.`, ...workLines({ projects, entries, github, timer })].join("\n");
+}
+
+/** The total focused time, a line for each project, and the pomodoro that runs now, if any. */
+function workLines({
+  projects,
+  entries,
+  github,
+  timer,
+}: {
+  projects: readonly ProjectView[];
+  entries: readonly PomodoroEntry[];
+  github: ReadonlyMap<ProjectName, ProjectDay>;
+  timer: Timer;
+}): string[] {
   const focused = (name: string) => {
     const own = entries.filter((entry) => entry.project === name);
     return own.length === 0 ? "no focused time" : `focused ${focusedLine(own)}`;
@@ -52,16 +101,12 @@ export function closeFactsBlock({
   // Pomodoros of a project that left the config still count in the total.
   const listed = new Set<string>(projects.map((project) => project.name));
   const others = [...new Set(entries.map((entry) => entry.project))].filter((name) => !listed.has(name));
-  const lines = [
-    `The day ${day}, from 04:00 to 04:00 the next morning.`,
+  return [
     `Focused in total: ${focusedLine(entries)}.`,
     ...projects.map((project) => [project.name, focused(project.name), ...githubParts(github.get(project.name))].join(" | ")),
     ...others.map((name) => [name, focused(name), "not in the config"].join(" | ")),
     ...(timer.kind === "work" ? [`A pomodoro on ${timer.project} is running now; it is not counted yet.`] : []),
-    plan === null ? "No plan was saved for the day." : `The plan of the day:\n${plan}`,
-    energy === null ? "No energy was saved for the day." : `The energy of the day:\n${energy}`,
   ];
-  return lines.join("\n");
 }
 
 /** "2h 30m in 6 pomodoros (1 cut)", or "none: no pomodoros". */

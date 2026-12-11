@@ -65,6 +65,7 @@ is a command:
 | `/create` | Creates on GitHub the milestones and issues of the proposal remex shows. |
 | `/drop` | Throws the proposal away. |
 | `/close` | Closes the day and saves its record in `~/.remex/days/`. |
+| `/week` | Shows what you finished in the last 7 days: the Nows in `done.md`, then the focused time, pull requests merged and issues closed of each project. |
 | `/quit` | Leaves remex, like Ctrl+C. |
 
 Tab completes a command or a project name. Up and Down bring back the lines

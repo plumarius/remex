@@ -395,3 +395,11 @@ test("a Now that has not changed in 3 days or more gets a line after the current
   expect(withProject(new Date(2026, 11, 7, 9, 0))).toStartWith("current project: honk\nhonk |");
   expect(withProject(null)).toStartWith("current project: honk\nhonk |");
 });
+
+test("/week asks for the Nows finished in done.md, then the numbers, as facts only", () => {
+  const prompt = promptFor({ kind: "week", at: AT, facts: "honk | no milestone", from: "2026-12-03" as Day, weekFacts: "The 7 days ..." }, []);
+  expect(prompt).toStartWith("[10:40] The developer typed /week: show what moved in the 7 days from 2026-12-03 to today.");
+  expect(prompt).toContain("The facts of the 7 days, from remex:\nThe 7 days ...");
+  expect(prompt).toContain("First read done.md, if it exists, and name each Now finished from 2026-12-03 on, with its date.");
+  expect(prompt).toContain("Facts only: no praise, no grade");
+});

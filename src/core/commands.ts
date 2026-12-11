@@ -12,6 +12,7 @@ export type Command =
   | { name: "project"; project: string }
   | { name: "stop" }
   | { name: "close" }
+  | { name: "week" }
   /** On the current project's proposal. */
   | { name: "create" }
   | { name: "drop" };
@@ -60,6 +61,7 @@ const COMMANDS: Record<string, CommandSpec> = {
   },
   stop: { summary: "Stop the pomodoro or the break", args: [], parse: () => ({ name: "stop" }) },
   close: { summary: "Close the day with a summary", args: [], parse: () => ({ name: "close" }) },
+  week: { summary: "Show what you finished in the last 7 days", args: [], parse: () => ({ name: "week" }) },
   create: { summary: "Create the proposal shown on GitHub", args: [], parse: () => ({ name: "create" }) },
   drop: { summary: "Drop the proposal without creating it", args: [], parse: () => ({ name: "drop" }) },
 };

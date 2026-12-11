@@ -1,8 +1,8 @@
 // What remex shows and what a typed line does. The screen reads the state
 // through snapshot() and subscribe(), and sends each typed line to submit().
 
-import { type Clock, clockTime, type Day, dayOf, dayRange } from "../shared/day.ts";
-import { closeFactsBlock, leftOpenSummary, type ProjectDay } from "./closeFacts.ts";
+import { type Clock, clockTime, type Day, dayOf, dayRange, daysBefore, withinDays } from "../shared/day.ts";
+import { closeFactsBlock, leftOpenSummary, type ProjectDay, weekFactsBlock } from "./closeFacts.ts";
 import { type Coach, isReturn, talked, type TurnResult } from "./coach.ts";
 import { factsBlock, issuesList, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, NOW_FILE, nowStep, partOf, projectFile } from "./files.ts";
@@ -14,6 +14,7 @@ import { currentMilestone, type FactsResult, type FactsState, type MilestoneIssu
 import {
   catchUp,
   durationLine,
+  FOCUS_DAYS,
   lookback,
   type PomodoroEntry,
   type RecentFocus,
@@ -467,6 +468,41 @@ export class Remex {
     if (result.ok && (await this.#host.coach.dayStatus(day)) === "new") await this.#host.coach.setDayStatus(day, "open");
   }
 
+  /** /week: reads the last 7 days, then the coach shows what moved in them. */
+  async #week(): Promise<void> {
+    if (this.#state.projects.length === 0) {
+      this.#add({ kind: "error", text: "no projects in the config: there is no week to show" });
+      return;
+    }
+    const at = this.#host.clock.now();
+    const today = dayOf(at);
+    const from = daysBefore(today, FOCUS_DAYS - 1);
+    this.#add({ kind: "note", text: `reading the 7 days from ${from} to ${today}: the pomodoros and GitHub...` });
+    await this.refreshFacts();
+    let message: Message;
+    try {
+      const { pomodoros } = this.#host;
+      const days = (await pomodoros.days()).filter((day) => withinDays(day, today, FOCUS_DAYS));
+      const [entries, github] = await Promise.all([
+        Promise.all(days.map((day) => pomodoros.entries(day))).then((all) => all.flat()),
+        this.#readDayGithub(dayRange(from).from, dayRange(today).to),
+      ]);
+      for (const [name, project] of github) {
+        if (project.kind === "read" && !project.work.ok) {
+          this.#add({ kind: "error", text: `cannot read the 7 days of ${name} from GitHub: ${project.work.error}` });
+        }
+      }
+      const running = this.#state.timer;
+      const timer = running.kind === "work" ? running : ({ kind: "idle" } as const);
+      const weekFacts = weekFactsBlock({ from, to: today, projects: this.#state.projects, entries, github, timer });
+      message = { kind: "week", at, facts: await this.#factsBlock(today), from, weekFacts };
+    } catch (err) {
+      this.#add({ kind: "error", text: `cannot read the last 7 days: ${(err as Error).message}` });
+      return;
+    }
+    await this.#coachTurn(message);
+  }
+
   /** The close message for `day`. */
   async #closeMessage(day: Day, at: Date): Promise<Message> {
     const file = await this.#host.coach.readFile(dayFile(day));
@@ -669,6 +705,9 @@ export class Remex {
         return;
       case "close":
         void this.#close();
+        return;
+      case "week":
+        void this.#week();
         return;
       case "create":
         void this.#proposalTask("create the proposal", () => this.#create());
