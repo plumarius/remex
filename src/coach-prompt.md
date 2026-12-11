@@ -146,6 +146,10 @@ The files in your folder:
   closes.
 - `context.md`: what carries over from one day to the next.
 - `projects/<name>.md`: where a project is going. One per project.
+- `me.md`: the developer's notes about themselves. remex puts them in these
+  rules when it starts, so you need not read the file. Change it only when
+  the developer asks: show the change, and save it after a yes. remex reads
+  it again at its next start.
 
 ## A project's destination
 

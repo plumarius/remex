@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
 import type { ProjectName } from "./config.ts";
-import { dayFile, daysIn, isClosed, lastDayBefore, partOf, projectFile } from "./files.ts";
+import { dayFile, daysIn, isClosed, lastDayBefore, notesOf, partOf, projectFile } from "./files.ts";
 
 test("a day's file is named by its date", () => {
   expect(dayFile("2026-12-09" as Day)).toBe("days/2026-12-09.md");
@@ -49,4 +49,10 @@ test("the days that file names are named after, oldest first", () => {
     "2026-12-07",
     "2026-12-09",
   ] as Day[]);
+});
+
+test("notesOf trims the notes, and has none for a missing or blank file", () => {
+  expect(notesOf("\nOne thing at a time.\n\n")).toBe("One thing at a time.");
+  expect(notesOf(" \n\n")).toBeNull();
+  expect(notesOf(null)).toBeNull();
 });
