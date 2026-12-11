@@ -116,7 +116,8 @@ async function readNotes(dir: string): Promise<string | null> {
   try {
     return notesOf(await readIfThere(file));
   } catch (err) {
-    console.error(`remex: cannot read '${file}': ${(err as Error).message}`);
+    const error = err as NodeJS.ErrnoException;
+    console.error(`remex: cannot read '${file}': ${error.code ?? error.message}`);
     process.exit(1);
   }
 }
