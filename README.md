@@ -70,6 +70,12 @@ you sent, also after a restart. Ctrl+J starts a new line, and so do
 Shift+Enter, Ctrl+Enter and Alt+Enter in a terminal that tells them apart from
 Enter.
 
+The coach keeps one thing at a time for you, across all your projects: the
+Now, in `~/.remex/now.md`, with what counts as done and the exact next step.
+When you want to start something else, it first asks what happens with the
+Now. A finished Now goes to `done.md`; a paused one, and ideas for later, go
+to `later.md`.
+
 There is always a current project. The sidebar marks it with `>`, and the
 coach hears it with each message. While a pomodoro runs, the current project
 cannot change. If remex stops in the middle of a pomodoro, the pomodoro goes
@@ -125,6 +131,17 @@ remex does not know is an error, so a typo never goes unseen.
 | `pomodoro.workMinutes` | The length of a pomodoro. |
 | `pomodoro.breakMinutes` | The length of the break after it. |
 | `pomodoro.notifications` | Whether the end of a pomodoro and of a break shows a desktop notification. remex asks the terminal to show it, so it works over SSH too. A terminal that cannot show notifications ignores the request. |
+
+Tell the coach about yourself in `~/.remex/me.md`, in your own words: who
+you are, what you are after, and how you work best. remex gives the file to
+the coach each time it starts, and the coach uses it to choose what to
+recommend and how to talk to you:
+
+```markdown
+I work best when "done" is clear from the start.
+Keep one thing at a time: when I want to start something new, ask me about the old one first.
+Some days I have one good hour, some days four.
+```
 
 | Variable | What it does |
 |---|---|

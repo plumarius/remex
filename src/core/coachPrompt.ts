@@ -1,7 +1,8 @@
-// The coach's system prompt: the text of src/coach-prompt.md, the folder the
-// coach works in, the folders of each project it may read, and one line for
-// the language, chosen in config.json.
+// The coach's system prompt: the text of src/coach-prompt.md, the developer's
+// own notes from me.md, the folder the coach works in, the folders of each
+// project it may read, and one line for the language, chosen in config.json.
 
+import { NOTES_FILE } from "./files.ts";
 import type { ProjectFolders } from "./projects.ts";
 
 /** The languages the coach speaks. */
@@ -21,9 +22,13 @@ export function isLocale(value: string): value is Locale {
 }
 
 /**
- * `rules` is the text of src/coach-prompt.md.
+ * `rules` is the text of src/coach-prompt.md. `notes` is the text of me.md,
+ * or null when the developer wrote none.
  *
  *   ...rules...
+ *
+ *   The developer's notes about themselves, from me.md:
+ *   ...notes...
  *
  *   Your working folder is /home/ada/.remex.
  *
@@ -35,16 +40,22 @@ export function isLocale(value: string): value is Locale {
  */
 export function systemPrompt({
   rules,
+  notes,
   locale,
   dir,
   projects,
 }: {
   rules: string;
+  notes: string | null;
   locale: Locale;
   dir: string;
   projects: readonly ProjectFolders[];
 }): string {
   const lines = projects.map(({ name, folders }) => `- ${name}: ${folders.join(", ") || "none"}`);
   const list = projects.length === 0 ? "" : `The folders of each project, which you may read:\n${lines.join("\n")}\n\n`;
-  return `${rules.trim()}\n\nYour working folder is ${dir}.\n\n${list}${LANGUAGES[locale]}\n`;
+  const own = notes === null ? "" : `${NOTES_INTRO}\n${notes}\n\n`;
+  return `${rules.trim()}\n\n${own}Your working folder is ${dir}.\n\n${list}${LANGUAGES[locale]}\n`;
 }
+
+/** The heading before the developer's notes. src/coach-prompt.md says what to do with them. */
+const NOTES_INTRO = `The developer's notes about themselves, from \`${NOTES_FILE}\`:`;
