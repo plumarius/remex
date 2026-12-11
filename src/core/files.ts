@@ -9,6 +9,8 @@
 //   later.md             paused Nows and ideas for later
 //   projects/honk.md     where the project is going: destination, out of scope, decisions
 //   proposals/honk.json  what the coach wants created on GitHub for the project (see proposal.ts)
+//   me.md                the developer's own notes about themselves, which remex puts
+//                        in the coach's system prompt at the start
 //   status.json          { "2026-12-09": "open" }: which days the coach opened, and
 //                        which left-open days it offered to close
 
@@ -52,6 +54,9 @@ export function daysIn(names: readonly string[], extension: string): Day[] {
 
 /** The Now: the one thing the developer works toward, relative to REMEX_DIR. */
 export const NOW_FILE = "now.md";
+
+/** The developer's notes about themselves, relative to REMEX_DIR. */
+export const NOTES_FILE = "me.md";
 
 /** A project's file, relative to REMEX_DIR: "projects/honk.md". */
 export function projectFile(name: ProjectName): string {

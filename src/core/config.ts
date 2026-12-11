@@ -280,7 +280,7 @@ async function readFolderProblem(projects: ProjectConfig[]): Promise<string | nu
 }
 
 /** A file system error, said as what the user can fix. */
-function fileProblem(err: NodeJS.ErrnoException, dir: string): string {
+export function fileProblem(err: NodeJS.ErrnoException, dir: string): string {
   switch (err.code) {
     case "EEXIST":
     case "ENOTDIR":

@@ -131,6 +131,17 @@ remex does not know is an error, so a typo never goes unseen.
 | `pomodoro.breakMinutes` | The length of the break after it. |
 | `pomodoro.notifications` | Whether the end of a pomodoro and of a break shows a desktop notification. remex asks the terminal to show it, so it works over SSH too. A terminal that cannot show notifications ignores the request. |
 
+Tell the coach about yourself in `~/.remex/me.md`, in your own words: who
+you are, what you are after, and how you work best. remex gives the file to
+the coach each time it starts, and the coach uses it to choose what to
+recommend and how to talk to you:
+
+```markdown
+I work best when "done" is clear from the start.
+Keep one thing at a time: when I want to start something new, ask me about the old one first.
+Some days I have one good hour, some days four.
+```
+
 | Variable | What it does |
 |---|---|
 | `REMEX_DIR` | Another folder instead of `~/.remex`. |

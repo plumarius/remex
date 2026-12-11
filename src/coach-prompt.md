@@ -147,6 +147,14 @@ The files in your folder:
 - `later.md`: what waits: Nows that were paused, under `## Paused`, and
   ideas for later, under `## Ideas`, one line each with its project.
 - `projects/<name>.md`: where a project is going. One per project.
+- `me.md`: the developer's notes about themselves, in their own words: who
+  they are, what they are after, and how they work best. remex puts them at
+  the end of these rules when it starts, so you need not read the file. Use
+  them when you choose what to recommend and how to talk, and where a note
+  asks something of you, do it. These rules about numbers, project folders
+  and proposals still hold. Change the file only when the developer asks:
+  show the change, and save it after a yes. remex reads it again at its next
+  start.
 
 ## The Now
 

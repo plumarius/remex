@@ -32,6 +32,12 @@ The exact next action toward the Now, small enough to start without
 thinking. The coach keeps it under `## Next step` in `now.md`.
 _Avoid_: todo, next action
 
+**Developer notes**:
+What the developer wrote about themselves in `REMEX_DIR/me.md`: who they
+are, what they are after, how they work best. remex puts them in the coach's
+system prompt when it starts.
+_Avoid_: profile, bio, about me
+
 **Pomodoro**:
 A fixed time of work on one project with one intention, 25 minutes by
 default, then a short break. It measures the user's attention, not what
