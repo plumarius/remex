@@ -390,7 +390,7 @@ function leftOpenLines({ day, summary, dayFacts }: LeftOpen): string[] {
 function awayLines({ facts }: Away): string[] {
   return [
     `The developer was away from remex. ${facts}`,
-    "Start with at most 2 short sentences about the time away: how long ago the last day with remex was, and what moved on GitHub, only the numbers that are not zero, by project. When nothing moved, say so in a few words. No judgment: a pause is not a failure. Then the plan, with no other line before the list.",
+    "Start with at most 2 short sentences about the time away: how long ago the last day with remex was, and what moved on GitHub, only numbers that are not zero. No list: name the current project, and at most one other project, the one where the most moved. When nothing moved, say so in a few words. No judgment: a pause is not a failure. Then the plan, with no other line before the list.",
   ];
 }
 

@@ -415,6 +415,7 @@ test("after days away, the opening first says what moved, then brings the plan",
   expect(prompt).toContain("The developer was away from remex. The last day with remex was 2026-12-01, 8 days ago.");
   expect(prompt).toContain("Start with at most 2 short sentences about the time away");
   expect(prompt).toContain("No judgment: a pause is not a failure.");
+  expect(prompt).toContain("No list: name the current project, and at most one other project");
   expect(prompt.indexOf("away from remex")).toBeLessThan(prompt.indexOf("Then bring the plan of the day"));
 });
 
