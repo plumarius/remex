@@ -295,10 +295,11 @@ export function promptFor(message: Message, news: readonly string[]): string {
         ...issuesPart(message.issues),
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
-        `Then say at most 3 short sentences. First, in one or two lines, where the developer stopped and the exact next step: from the Now in ${NOW_FILE}${message.lastDay === null ? "" : `, or else from the resume notes in ${message.lastDay}`}. Then a fact about another project only when it is urgent, such as main failing. Then one short question: how much time and energy does the developer have today? When the facts say that ${NOW_FILE} has not changed in days, the question is instead what got stuck, as your rules describe, and the time and energy come after its answer.`,
-        "Do not list the other projects. When a project's facts could not be read and it matters today, say so in plain words, with no numbers for it.",
-        "After the answer, suggest one task for today, as your rules describe.",
-        `What the developer decides to do is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
+        `Then bring the plan of the day, already in order, as your rules describe: a numbered list of at most 3 items, each one line with its project and the action. The item for the Now is its exact next step: from the Now in ${NOW_FILE}${message.lastDay === null ? "" : `, or else from the resume notes in ${message.lastDay}`}. With no Now, that item is to choose one: recommend it. Do not list the other projects: only items that ask for an action. Before the list, at most one short line. After it, no other option: the developer asks when they want one.`,
+        `End with one short question: how much time and energy does the developer have today? Do not size the plan before the answer. When the facts say that ${NOW_FILE} has not changed in days, ask first what got stuck, as your rules describe, and bring the list and the question after its answer.`,
+        "When a project's facts could not be read and it matters today, say so in plain words, with no numbers for it.",
+        "After the answer, cut the list to that time and energy: say which items fit today, which wait, and what counts as done. A quick stop takes minutes: keep it, unless the developer has almost no time.",
+        `What the developer accepts or decides is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
         destination.exists
           ? `${file} says where ${destination.project} is going. Set new ideas against it today.`
           : `${destination.project} has no ${file} yet. ${destinationOffer(destination.project)}`,

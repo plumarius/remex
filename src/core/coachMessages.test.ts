@@ -311,12 +311,17 @@ test("the opening asks for the plan and names the files to read", () => {
   const prompt = promptFor({ kind: "opening", at: AT, facts: "honk | no milestone", issues: null, lastDay: "days/2026-12-08.md", destination: NO_FILE, leftOpen: null }, []);
   expect(prompt).toStartWith("[10:40] remex started. This is the first start of the day 2026-12-09.\n\nFacts from remex:\nhonk | no milestone");
   expect(prompt).toContain("First read now.md and days/2026-12-08.md, if they exist.");
-  expect(prompt).toContain("where the developer stopped and the exact next step: from the Now in now.md, or else from the resume notes in days/2026-12-08.md.");
-  // The opening ends with the time and energy question; the suggestion comes after the answer.
-  expect(prompt).toContain("how much time and energy does the developer have today?");
-  expect(prompt).toContain("After the answer, suggest one task for today");
-  expect(prompt).toContain("Do not list the other projects.");
-  expect(prompt).toContain("When the facts say that now.md has not changed in days, the question is instead what got stuck");
+  expect(prompt).toContain("The item for the Now is its exact next step: from the Now in now.md, or else from the resume notes in days/2026-12-08.md.");
+  // The coach brings the plan in order first, and asks about time after it.
+  expect(prompt).toContain("Then bring the plan of the day, already in order");
+  expect(prompt).toContain("a numbered list of at most 3 items");
+  expect(prompt.indexOf("already in order")).toBeLessThan(prompt.indexOf("how much time and energy does the developer have today?"));
+  expect(prompt).toContain("Do not size the plan before the answer.");
+  expect(prompt).toContain("Before the list, at most one short line. After it, no other option");
+  expect(prompt).toContain("A quick stop takes minutes: keep it");
+  expect(prompt).toContain("After the answer, cut the list to that time and energy");
+  expect(prompt).toContain("Do not list the other projects: only items that ask for an action.");
+  expect(prompt).toContain("When the facts say that now.md has not changed in days, ask first what got stuck");
   expect(prompt).not.toContain("by the end of today");
   expect(prompt).toContain('save it under "## Plan" in days/2026-12-09.md.');
 });
