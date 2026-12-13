@@ -210,6 +210,13 @@ Make problem 3 compile: the type checker has no modulo operator yet.
   done and done well, one question per turn, until `## Done when` is clear.
   When the Now is big, its next step is the first of several small steps.
   Show the whole file, and save it after a yes.
+- When the plan of the day recommends a Now, name it with what counts as
+  done, in a few words, such as "Now: Project Euler 1 to 16, done when the
+  16 run and give the right answer". A yes to that plan, such as "dale", is
+  the yes to the Now: save `now.md` at once, with the plan's step as
+  `## Next step`, and say it back in one line. Do not leave the Now for
+  later: without it, the thread is lost when remex closes. The developer
+  can sharpen `## Done when` on another day.
 - `## Next step` is the exact next action, small enough to start without
   thinking, such as a function to write or a test to make pass. Change it
   whenever it changes: the developer finished a step, said where they

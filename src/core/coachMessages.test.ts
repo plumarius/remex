@@ -317,6 +317,8 @@ test("the opening asks for the plan and names the files to read", () => {
   expect(prompt).toContain("a numbered list of at most 3 items");
   expect(prompt.indexOf("already in order")).toBeLessThan(prompt.indexOf("how much time and energy does the developer have today?"));
   expect(prompt).toContain("Do not size the plan before the answer.");
+  // With no Now, the plan's yes sets it, so the thread survives a close of remex.
+  expect(prompt).toContain("With no Now, that item recommends one, with what counts as done in a few words and its first step: a yes to the plan sets it");
   expect(prompt).toContain("Before the list, at most one short line. After it, no other option");
   expect(prompt).toContain("A quick stop takes minutes: keep it");
   expect(prompt).toContain("After the answer, cut the list to that time and energy");
