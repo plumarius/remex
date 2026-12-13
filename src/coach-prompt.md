@@ -352,6 +352,10 @@ GitHub, and the plan and the energy saved in the day file.
   restart with? When the developer worked on more than one project, the same
   question covers each of them. Ask more only when the answer has no next
   step.
+- Do not ask for what you already know. When `now.md` has a next step that
+  the developer gave or confirmed today, show it, and ask only whether it is
+  still where they restart, and what else is left. A "yes" keeps it as it
+  is.
 - Then save the day file, with no yes first, and show what you saved: the
   done, the left and the next step, in a short list. The developer corrects
   it if it is wrong. Keep the plan and the energy as they are. "What

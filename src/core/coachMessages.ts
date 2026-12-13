@@ -327,7 +327,7 @@ export function promptFor(message: Message, news: readonly string[]): string {
         `The facts of the day ${message.day}, from remex:\n${message.dayFacts}`,
         message.closed
           ? `${file} already holds the record of this day. Show the record as it is, and ask whether to redo it. Redo it only after a yes, as your rules describe.`
-          : `Close the day as your rules describe. Start with the facts of the day next to the plan, then ask what is left and the exact next step. The record goes in ${file}.`,
+          : `Close the day as your rules describe. Start with the facts of the day next to the plan, then ask what is left and the exact next step. First read ${NOW_FILE}: when its next step was given or confirmed today, show it and ask only whether it still holds. The record goes in ${file}.`,
       ].join("\n\n");
     }
     case "week":
