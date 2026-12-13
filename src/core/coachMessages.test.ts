@@ -317,6 +317,8 @@ test("the opening asks for the plan and names the files to read", () => {
   expect(prompt).toContain("a numbered list of at most 3 items");
   expect(prompt.indexOf("already in order")).toBeLessThan(prompt.indexOf("how much time and energy does the developer have today?"));
   expect(prompt).toContain("Do not size the plan before the answer.");
+  expect(prompt).toContain("Before the list, at most one short line. After it, no other option");
+  expect(prompt).toContain("A quick stop takes minutes: keep it");
   expect(prompt).toContain("After the answer, cut the list to that time and energy");
   expect(prompt).toContain("Do not list the other projects: only items that ask for an action.");
   expect(prompt).toContain("When the facts say that now.md has not changed in days, ask first what got stuck");
