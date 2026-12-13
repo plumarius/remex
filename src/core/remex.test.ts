@@ -1501,3 +1501,35 @@ test("once the milestone is created, the issues left in the file point at its nu
     { kind: "issue", title: "b", body: "About b.", milestone: { number: 101 } },
   ]);
 });
+
+// Days away (#72).
+
+/** The opening's time away, for a start at 09:00 on 2026-12-10 after a closed day with a pomodoro on `lastDay`. */
+async function awayAfter(lastDay: number) {
+  const { host } = await nextMorning((h) => {
+    h.pomodoroEntries = [{ ...POMODORO_YESTERDAY, start: new Date(2026, 11, lastDay, 10, 0).toISOString() }];
+    h.fileTexts[`days/2026-12-${String(lastDay).padStart(2, "0")}.md`] = "# day\n\n## What happened\n25m focused.\n";
+    h.dayWork["me/honk"] = THREE_MERGED;
+  });
+  const opening = host.messages.find((m) => m.kind === "opening");
+  return { host, away: opening?.kind === "opening" ? opening.away : undefined };
+}
+
+test("3 days or more after the last day with remex, the opening says what moved on GitHub since then", async () => {
+  const { host, away } = await awayAfter(7);
+  expect(away?.facts).toStartWith("The last day with remex was 2026-12-07, 3 days ago. On GitHub since then:\nhonk | 3 pull requests merged");
+  // From the end of that day until now.
+  expect(host.dayWorkCalls[0]).toMatchObject({ from: new Date(2026, 11, 8, 4, 0), to: new Date(2026, 11, 10, 9, 0) });
+});
+
+test("2 days after the last day with remex, such as after a weekend, the opening has no time away", async () => {
+  const { host, away } = await awayAfter(8);
+  expect(away).toBeNull();
+  expect(host.dayWorkCalls).toEqual([]);
+});
+
+test("with no day with remex before, the opening has no time away", async () => {
+  const { host } = await nextMorning(() => {});
+  const opening = host.messages.find((m) => m.kind === "opening");
+  expect(opening?.kind === "opening" && opening.away).toBeNull();
+});

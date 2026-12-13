@@ -35,6 +35,7 @@ export type Message =
       lastDay: string | null;
       destination: Destination;
       leftOpen: LeftOpen | null;
+      away: Away | null;
     }
   /** A later start on the same day. */
   | { kind: "welcome back"; at: Date; facts: string }
@@ -53,6 +54,12 @@ export interface LeftOpen {
   summary: string;
   /** Its facts, from closeFactsBlock, for a close. */
   dayFacts: string;
+}
+
+/** Days away from remex, AWAY_DAYS or more: the opening first says what moved meanwhile. */
+export interface Away {
+  /** What moved on GitHub since the last day with remex, from awayFactsBlock. */
+  facts: string;
 }
 
 /** The current project, and whether its destination file exists yet. */
@@ -288,13 +295,14 @@ export function promptFor(message: Message, news: readonly string[]): string {
         ...(message.lastDay === null ? [] : [message.lastDay]),
         ...(destination.exists ? [file] : []),
       ];
-      const { leftOpen } = message;
+      const { leftOpen, away } = message;
       return [
         `${time} remex started. This is the first start of the day ${day}.`,
         facts,
         ...issuesPart(message.issues),
         ...(leftOpen === null ? [] : leftOpenLines(leftOpen)),
         `${leftOpen === null ? "Open the day" : "Today's opening, after the developer answered the offer"}. First read ${listed(read)}, if ${read.length === 1 ? "it exists" : "they exist"}.`,
+        ...(away === null ? [] : awayLines(away)),
         `Then bring the plan of the day, already in order, as your rules describe: a numbered list of at most 3 items, each one line with its project and the action. The item for the Now is its exact next step: from the Now in ${NOW_FILE}${message.lastDay === null ? "" : `, or else from the resume notes in ${message.lastDay}`}. With no Now, that item is to choose one: recommend it. Do not list the other projects: only items that ask for an action. Before the list, at most one short line. After it, no other option: the developer asks when they want one.`,
         `End with one short question: how much time and energy does the developer have today? Do not size the plan before the answer. When the facts say that ${NOW_FILE} has not changed in days, ask first what got stuck, as your rules describe, and bring the list and the question after its answer.`,
         "When a project's facts could not be read and it matters today, say so in plain words, with no numbers for it.",
@@ -375,6 +383,14 @@ function leftOpenLines({ day, summary, dayFacts }: LeftOpen): string[] {
     `The day ${day} was left open: ${summary}, and no record saved. Before today's opening, offer to close it, in one sentence with that fact, such as "${day} was left open: ${summary}, no record saved. Do you want to close it now?" Ask only that, and stop.`,
     `If the developer says yes, close the day ${day} as your rules describe, with its facts below, and save its record in ${dayFile(day)}. Once it is saved, go on with today's opening. If the developer says no, do not offer it again, and go on with today's opening.`,
     `The facts of the day ${day}, from remex:\n${dayFacts}`,
+  ];
+}
+
+/** The summary of the time away, which starts today's opening. */
+function awayLines({ facts }: Away): string[] {
+  return [
+    `The developer was away from remex. ${facts}`,
+    "Start with at most 2 short sentences about the time away: how long ago the last day with remex was, and what moved on GitHub, only numbers that are not zero. No list: name the current project, and at most one other project, the one where the most moved. When nothing moved, say so in a few words. No judgment: a pause is not a failure. Then the plan, with no other line before the list.",
   ];
 }
 
