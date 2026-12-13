@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Day } from "../shared/day.ts";
-import { closeFactsBlock, leftOpenSummary, weekFactsBlock, type MilestoneAtClose, type ProjectDay } from "./closeFacts.ts";
+import { awayFactsBlock, closeFactsBlock, leftOpenSummary, weekFactsBlock, type MilestoneAtClose, type ProjectDay } from "./closeFacts.ts";
 import type { ProjectName } from "./config.ts";
 import type { MergedPr } from "./github.ts";
 import type { PomodoroEntry } from "./pomodoro.ts";
@@ -168,6 +168,25 @@ test("the facts of the week have the same lines for each project, under their 7 
       "The 7 days from 2026-12-03 to 2026-12-09, today included.",
       "Focused in total: 50m in 2 pomodoros.",
       'honk | focused 50m in 2 pomodoros | 1 pull request merged: 1 (PR #7) for milestone "Hosted honk", 0 not | 2 issues of "Hosted honk" closed',
+    ].join("\n"),
+  );
+});
+
+test("the facts of the time away: how long ago, and what moved on GitHub in each project", () => {
+  const block = awayFactsBlock({
+    lastDay: "2026-12-01" as Day,
+    today: "2026-12-10" as Day,
+    projects: [github("honk"), github("big")],
+    github: new Map([
+      [name("honk"), read(prs([], [775, 776]), 0, { milestone: "none" })],
+      [name("big"), read([], 0, { milestone: "none" })],
+    ]),
+  });
+  expect(block).toBe(
+    [
+      "The last day with remex was 2026-12-01, 9 days ago. On GitHub since then:",
+      "honk | 2 pull requests merged: PR #775, PR #776 | no milestone",
+      "big | no pull requests merged | no milestone",
     ].join("\n"),
   );
 });

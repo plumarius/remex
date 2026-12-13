@@ -12,7 +12,7 @@
 // The numbers of the pull requests let the coach set them next to a plan
 // that names them. Their titles stay out: other people write them.
 
-import type { Day } from "../shared/day.ts";
+import { type Day, daysAgoLine } from "../shared/day.ts";
 import type { ProjectName } from "./config.ts";
 import { plural } from "./facts.ts";
 import type { DayWorkResult, MergedPr } from "./github.ts";
@@ -80,6 +80,30 @@ export function weekFactsBlock({
   timer: Timer;
 }): string {
   return [`The 7 days from ${from} to ${to}, today included.`, ...workLines({ projects, entries, github, timer })].join("\n");
+}
+
+/**
+ * What moved on GitHub while the developer was away from remex, for the
+ * opening. remex is where pomodoros start, so the time away has none.
+ *
+ *   The last day with remex was 2026-12-01, 9 days ago. On GitHub since then:
+ *   honk | 2 pull requests merged: PR #775, PR #776 | no milestone
+ */
+export function awayFactsBlock({
+  lastDay,
+  today,
+  projects,
+  github,
+}: {
+  lastDay: Day;
+  today: Day;
+  projects: readonly ProjectView[];
+  github: ReadonlyMap<ProjectName, ProjectDay>;
+}): string {
+  return [
+    `The last day with remex was ${lastDay}, ${daysAgoLine(lastDay, today)}. On GitHub since then:`,
+    ...projects.map((project) => [project.name, ...githubParts(github.get(project.name))].join(" | ")),
+  ].join("\n");
 }
 
 /** The total focused time, a line for each project, and the pomodoro that runs now, if any. */

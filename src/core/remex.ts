@@ -1,10 +1,10 @@
 // What remex shows and what a typed line does. The screen reads the state
 // through snapshot() and subscribe(), and sends each typed line to submit().
 
-import { type Clock, clockTime, type Day, dayOf, dayRange, daysBefore, withinDays } from "../shared/day.ts";
-import { closeFactsBlock, leftOpenSummary, type ProjectDay, weekFactsBlock } from "./closeFacts.ts";
+import { type Clock, clockTime, type Day, dayOf, dayRange, daysBefore, daysBetween, withinDays } from "../shared/day.ts";
+import { awayFactsBlock, closeFactsBlock, leftOpenSummary, type ProjectDay, weekFactsBlock } from "./closeFacts.ts";
 import { type Coach, isReturn, talked, type TurnResult } from "./coach.ts";
-import { factsBlock, issuesList, type LeftOpen, type Message } from "./coachMessages.ts";
+import { type Away, factsBlock, issuesList, type LeftOpen, type Message } from "./coachMessages.ts";
 import { dayFile, isClosed, NOW_FILE, nowStep, partOf, projectFile } from "./files.ts";
 import type { DayWorkResult } from "./github.ts";
 import { type Command, parseInput } from "./commands.ts";
@@ -166,6 +166,9 @@ type ProposalFile = { kind: "ours"; text: string | null } | { kind: "replaced" }
 const SEEN_EVERY_MS = 60_000;
 /** How long a quit waits for the pomodoro writes. */
 const QUIT_WAIT_MS = 1000;
+
+/** Days since the last day with remex from which the opening first says what moved meanwhile. A normal weekend stays under it. */
+const AWAY_DAYS = 3;
 
 export class Remex {
   #state: RemexState;
@@ -387,7 +390,8 @@ export class Remex {
       const facts = await this.#factsBlock(day);
       if (isNew) {
         const destination = { project: current, exists: await coach.hasFile(projectFile(current)) };
-        const leftOpen = await this.#leftOpen(day);
+        const lastUsed = await this.#lastDayUsed(day);
+        const [leftOpen, away] = await Promise.all([this.#leftOpen(lastUsed), this.#away({ lastUsed, today: day, at })]);
         const issues = this.#issuesNow();
         const result = await this.#coachTurn({
           kind: "opening",
@@ -397,6 +401,7 @@ export class Remex {
           lastDay: await coach.lastDayFile(day),
           destination,
           leftOpen,
+          away,
         });
         if (result.ok) {
           this.#issuesHeard = issues;
@@ -529,16 +534,29 @@ export class Remex {
 
   /**
    * The most recent day before `today` that remex was used on, with
-   * pomodoros or a conversation, when it was never closed and not offered
-   * yet. Only that one day: a day without remex is a pause, never mentioned,
-   * and older open days are not dug up. A failed read means no offer.
+   * pomodoros or a conversation, or null. A failed read is reported, and
+   * then counts as no such day.
    */
-  async #leftOpen(today: Day): Promise<LeftOpen | null> {
+  async #lastDayUsed(today: Day): Promise<Day | null> {
     const { coach, pomodoros } = this.#host;
     try {
       const [withPomodoros, withTalk] = await Promise.all([pomodoros.days(), coach.transcriptDays()]);
-      const day = [...withPomodoros, ...withTalk].filter((d) => d < today).sort().at(-1);
-      if (day === undefined || (await coach.dayStatus(day)) === "close offered") return null;
+      return [...withPomodoros, ...withTalk].filter((d) => d < today).sort().at(-1) ?? null;
+    } catch (err) {
+      this.#add({ kind: "error", text: `cannot look for the last day with remex: ${(err as Error).message}` });
+      return null;
+    }
+  }
+
+  /**
+   * The last day used, `day`, when it was never closed and not offered yet.
+   * Only that one day: a day without remex is a pause, never mentioned, and
+   * older open days are not dug up. A failed read means no offer.
+   */
+  async #leftOpen(day: Day | null): Promise<LeftOpen | null> {
+    const { coach, pomodoros } = this.#host;
+    try {
+      if (day === null || (await coach.dayStatus(day)) === "close offered") return null;
       const file = await coach.readFile(dayFile(day));
       if (file !== null && isClosed(file)) return null;
       const [entries, transcript, dayFacts] = await Promise.all([
@@ -551,6 +569,21 @@ export class Remex {
       this.#add({ kind: "error", text: `cannot look for a day left open: ${(err as Error).message}` });
       return null;
     }
+  }
+
+  /**
+   * What moved on GitHub since the last day used, when it was AWAY_DAYS or
+   * more before `today`: from the end of that day until `at`.
+   */
+  async #away({ lastUsed, today, at }: { lastUsed: Day | null; today: Day; at: Date }): Promise<Away | null> {
+    if (lastUsed === null || daysBetween(lastUsed, today) < AWAY_DAYS) return null;
+    const github = await this.#readDayGithub(dayRange(lastUsed).to, at);
+    for (const [name, project] of github) {
+      if (project.kind === "read" && !project.work.ok) {
+        this.#add({ kind: "error", text: `cannot read what moved in ${name} since ${lastUsed} on GitHub: ${project.work.error}` });
+      }
+    }
+    return { facts: awayFactsBlock({ lastDay: lastUsed, today, projects: this.#state.projects, github }) };
   }
 
   /** What each project did on GitHub from `from` to `to`, all read at the same time. A failed read is a value. */
