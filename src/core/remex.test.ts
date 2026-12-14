@@ -1533,3 +1533,19 @@ test("with no day with remex before, the opening has no time away", async () => 
   const opening = host.messages.find((m) => m.kind === "opening");
   expect(opening?.kind === "opening" && opening.away).toBeNull();
 });
+
+test("after days away, only the current project is read and summed up", async () => {
+  const host = testHost();
+  host.now = new Date(2026, 11, 10, 9, 0);
+  host.pomodoroEntries = [{ ...POMODORO_YESTERDAY, start: new Date(2026, 11, 6, 10, 0).toISOString() }];
+  host.fileTexts["days/2026-12-06.md"] = "# day\n\n## What happened\n25m focused.\n";
+  host.dayWork["me/honk"] = THREE_MERGED;
+  host.dayWork["me/remex"] = THREE_MERGED;
+  const remex = await Remex.start(host, TWO);
+  await remex.open();
+  const opening = host.messages.find((m) => m.kind === "opening");
+  const facts = opening?.kind === "opening" ? opening.away?.facts : undefined;
+  expect(facts).toContain("honk | 3 pull requests merged");
+  expect(facts).not.toContain("remex |");
+  expect(host.dayWorkCalls.map((call) => call.repo)).toEqual(["me/honk"]);
+});
