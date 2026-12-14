@@ -320,7 +320,7 @@ test("the opening asks for the plan and names the files to read", () => {
   // With no Now, the plan's yes sets it, so the thread survives a close of remex.
   expect(prompt).toContain("With no Now, that item recommends one, with what counts as done in a few words and its first step: a yes to the plan sets it");
   expect(prompt).toContain("Before the list, at most one short line. After it, no other option");
-  expect(prompt).toContain("A quick stop takes minutes: keep it");
+  expect(prompt).not.toContain("quick stop");
   expect(prompt).toContain("After the answer, cut the list to that time and energy");
   expect(prompt).toContain("Do not list the other projects: only items that ask for an action.");
   expect(prompt).toContain("When the facts say that now.md has not changed in days, ask first what got stuck");
@@ -419,7 +419,7 @@ test("after days away, the opening first says what moved, then brings the plan",
   expect(prompt).toContain("The developer was away from remex. The last day with remex was 2026-12-01, 8 days ago.");
   expect(prompt).toContain("Start with at most 2 short sentences about the time away");
   expect(prompt).toContain("No judgment: a pause is not a failure.");
-  expect(prompt).toContain("No list: name the current project, and at most one other project");
+  expect(prompt).toContain("what moved on GitHub in the current project");
   expect(prompt.indexOf("away from remex")).toBeLessThan(prompt.indexOf("Then bring the plan of the day"));
 });
 

@@ -490,7 +490,7 @@ export class Remex {
       const days = (await pomodoros.days()).filter((day) => withinDays(day, today, FOCUS_DAYS));
       const [entries, github] = await Promise.all([
         Promise.all(days.map((day) => pomodoros.entries(day))).then((all) => all.flat()),
-        this.#readDayGithub(dayRange(from).from, dayRange(today).to),
+        this.#readDayGithub({ projects: this.#state.projects, from: dayRange(from).from, to: dayRange(today).to }),
       ]);
       for (const [name, project] of github) {
         if (project.kind === "read" && !project.work.ok) {
@@ -518,7 +518,7 @@ export class Remex {
   /** The facts of `day`, from its pomodoros, its GitHub work, and its `file`. */
   async #dayFacts(day: Day, file: string | null): Promise<string> {
     const { from, to } = dayRange(day);
-    const [entries, github] = await Promise.all([this.#host.pomodoros.entries(day), this.#readDayGithub(from, to)]);
+    const [entries, github] = await Promise.all([this.#host.pomodoros.entries(day), this.#readDayGithub({ projects: this.#state.projects, from, to })]);
     const plan = file === null ? null : partOf(file, "Plan");
     const energy = file === null ? null : partOf(file, "Energy");
     for (const [name, project] of github) {
@@ -577,19 +577,21 @@ export class Remex {
    */
   async #away({ lastUsed, today, at }: { lastUsed: Day | null; today: Day; at: Date }): Promise<Away | null> {
     if (lastUsed === null || daysBetween(lastUsed, today) < AWAY_DAYS) return null;
-    const github = await this.#readDayGithub(dayRange(lastUsed).to, at);
+    // Only the current project: the others wait until the developer picks them.
+    const projects = this.#state.projects.filter((project) => project.name === this.#state.current);
+    const github = await this.#readDayGithub({ projects, from: dayRange(lastUsed).to, to: at });
     for (const [name, project] of github) {
       if (project.kind === "read" && !project.work.ok) {
         this.#add({ kind: "error", text: `cannot read what moved in ${name} since ${lastUsed} on GitHub: ${project.work.error}` });
       }
     }
-    return { facts: awayFactsBlock({ lastDay: lastUsed, today, projects: this.#state.projects, github }) };
+    return { facts: awayFactsBlock({ lastDay: lastUsed, today, projects, github }) };
   }
 
-  /** What each project did on GitHub from `from` to `to`, all read at the same time. A failed read is a value. */
-  async #readDayGithub(from: Date, to: Date): Promise<Map<ProjectName, ProjectDay>> {
+  /** What each of `projects` did on GitHub from `from` to `to`, all read at the same time. A failed read is a value. */
+  async #readDayGithub({ projects, from, to }: { projects: readonly ProjectView[]; from: Date; to: Date }): Promise<Map<ProjectName, ProjectDay>> {
     const days = await Promise.all(
-      this.#state.projects.map(async ({ name, repo }): Promise<[ProjectName, ProjectDay]> => {
+      projects.map(async ({ name, repo }): Promise<[ProjectName, ProjectDay]> => {
         if (repo.kind !== "github") return [name, { kind: "no repo", note: repoNote(repo) }];
         // The current milestone is the one of the last facts read.
         const facts = this.#state.facts.get(name);

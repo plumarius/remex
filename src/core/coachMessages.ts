@@ -306,7 +306,7 @@ export function promptFor(message: Message, news: readonly string[]): string {
         `Then bring the plan of the day, already in order, as your rules describe: a numbered list of at most 3 items, each one line with its project and the action. The item for the Now is its exact next step: from the Now in ${NOW_FILE}${message.lastDay === null ? "" : `, or else from the resume notes in ${message.lastDay}`}. With no Now, that item recommends one, with what counts as done in a few words and its first step: a yes to the plan sets it, as your rules describe. Do not list the other projects: only items that ask for an action. Before the list, at most one short line. After it, no other option: the developer asks when they want one.`,
         `End with one short question: how much time and energy does the developer have today? Do not size the plan before the answer. When the facts say that ${NOW_FILE} has not changed in days, ask first what got stuck, as your rules describe, and bring the list and the question after its answer.`,
         "When a project's facts could not be read and it matters today, say so in plain words, with no numbers for it.",
-        "After the answer, cut the list to that time and energy: say which items fit today, which wait, and what counts as done. A quick stop takes minutes: keep it, unless the developer has almost no time.",
+        "After the answer, cut the list to that time and energy: say which items fit today, which wait, and what counts as done.",
         `What the developer accepts or decides is the plan of the day: save it under "## Plan" in ${dayFile(day)}.`,
         destination.exists
           ? `${file} says where ${destination.project} is going. Set new ideas against it today.`
@@ -390,7 +390,7 @@ function leftOpenLines({ day, summary, dayFacts }: LeftOpen): string[] {
 function awayLines({ facts }: Away): string[] {
   return [
     `The developer was away from remex. ${facts}`,
-    "Start with at most 2 short sentences about the time away: how long ago the last day with remex was, and what moved on GitHub, only numbers that are not zero. No list: name the current project, and at most one other project, the one where the most moved. When nothing moved, say so in a few words. No judgment: a pause is not a failure. Then the plan, with no other line before the list.",
+    "Start with at most 2 short sentences about the time away: how long ago the last day with remex was, and what moved on GitHub in the current project, only numbers that are not zero. When nothing moved, say so in a few words. No judgment: a pause is not a failure. Then the plan, with no other line before the list.",
   ];
 }
 
